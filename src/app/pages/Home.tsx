@@ -20,6 +20,7 @@ import {
   TooltipTrigger,
 } from "../components/ui/tooltip";
 import { BannerFormData } from '../components/create-banner/types';
+import { ScaledBannerPreview } from '../components/ScaledBannerPreview';
 import { CreateBannerTypeModal } from '../components/CreateBannerTypeModal';
 import { CarouselItem } from '../components/BannerTypeCarousel';
 import { UserAvatar } from '../components/UserAvatar';
@@ -286,11 +287,19 @@ export function Home({ session }: HomeProps) {
                                 View All Drafts
                             </button>
                         </div>
-                        {/* UNIFORM GRID - 4 COLUMNS. No live preview: a draft's saved data can't always be
-                            re-rendered as a flat banner (DLP/TTD store several sub-banners nested), so this
-                            is a simple info card instead of a thumbnail. */}
+                        {/* UNIFORM GRID - 4 COLUMNS. Preview source follows BannerCard (View All Drafts):
+                            flat drafts (Promo/Entry Point) have a top-level keyVisualUrl and render live;
+                            DLP/TTD nest their banners under form_data.dlp/.ttd, so their top level is an empty
+                            template — use the PNG thumbnail saved on Save Draft instead. No thumbnail yet
+                            (auto-save only) → placeholder. */}
                         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
                             {drafts.slice(0, 4).map((draft) => {
+                                const formData = (draft as any).form_data as BannerFormData | undefined;
+                                const isLive = Boolean(formData?.keyVisualUrl);
+                                const rawUrl = isLive ? formData!.keyVisualUrl : (draft.thumbnail || draft.imageUrl);
+                                const previewUrl = rawUrl && !rawUrl.startsWith('data:') && !rawUrl.startsWith('blob:')
+                                    ? `${rawUrl}${rawUrl.includes('?') ? '&' : '?'}t=${new Date(draft.updatedAt).getTime()}`
+                                    : rawUrl || null;
                                 // Ratio only makes sense for Promo Banner: DLP/TTD hold several ratios in one project
                                 const ratioLabel = draft.category === 'Promo Banner'
                                     ? (() => {
@@ -309,26 +318,36 @@ export function Home({ session }: HomeProps) {
                                 <div
                                     key={draft.id}
                                     onClick={() => handleResumeDraft(draft.id, draft.category)}
-                                    className="h-full flex flex-col gap-3 bg-white rounded-[12px] border border-[#d8dce8] p-4 cursor-pointer hover:shadow-lg hover:border-[#007BFF] transition-all duration-300 group"
+                                    className="h-full flex flex-col bg-white rounded-[12px] border border-[#d8dce8] cursor-pointer hover:shadow-lg hover:border-[#007BFF] transition-all duration-300 group overflow-hidden"
                                 >
-                                    <div className="flex items-center justify-between gap-2">
-                                        <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#007BFF] bg-[#E3EFFB] px-2 py-1 rounded-full truncate">
-                                            <FolderOpen className="w-3 h-3 shrink-0" />
-                                            <span className="truncate">{draft.category || 'Banner'}</span>
-                                        </span>
-                                        <FileEdit className="w-3.5 h-3.5 text-[#9EA0A5] group-hover:text-[#007BFF] transition-colors shrink-0" />
+                                    <div className="relative w-full aspect-[2/1] overflow-hidden bg-gray-50 flex items-center justify-center shrink-0 pointer-events-none select-none">
+                                        {isLive ? (
+                                            <ScaledBannerPreview formData={formData!} previewUrl={previewUrl} className="w-full h-full" fit="contain" />
+                                        ) : previewUrl ? (
+                                            <img src={previewUrl} alt={draft.name} className="max-w-full max-h-full object-contain" />
+                                        ) : (
+                                            <FileEdit className="w-8 h-8 text-[#C4C7CF]" />
+                                        )}
                                     </div>
-                                    <h4 className="text-[15px] font-bold text-[#303135] leading-tight line-clamp-2" title={draft.name}>
-                                        {draft.name}
-                                    </h4>
-                                    {ratioLabel && (
-                                        <span className="text-[10px] px-2 py-0.5 bg-gray-100 text-gray-600 rounded-full font-medium self-start">
-                                            {ratioLabel}
+                                    <div className="p-4 flex flex-col gap-2">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <span className="flex items-center gap-1.5 text-[11px] font-semibold text-[#007BFF] bg-[#E3EFFB] px-2 py-0.5 rounded-full truncate">
+                                                <FolderOpen className="w-3 h-3 shrink-0" />
+                                                <span className="truncate">{draft.category || 'Banner'}</span>
+                                            </span>
+                                            {ratioLabel && (
+                                                <span className="text-[10px] px-2 py-0.5 bg-gray-100 text-gray-600 rounded-full font-medium shrink-0">
+                                                    {ratioLabel}
+                                                </span>
+                                            )}
+                                        </div>
+                                        <h4 className="text-[14px] font-bold text-[#303135] leading-tight truncate" title={draft.name}>
+                                            {draft.name}
+                                        </h4>
+                                        <span className="text-[12px] text-[#9EA0A5]" title={format(new Date(draft.updatedAt), 'PPpp')}>
+                                            {formatDistanceToNow(new Date(draft.updatedAt), { addSuffix: true })}
                                         </span>
-                                    )}
-                                    <span className="text-[12px] text-[#9EA0A5] mt-auto" title={format(new Date(draft.updatedAt), 'PPpp')}>
-                                        {formatDistanceToNow(new Date(draft.updatedAt), { addSuffix: true })}
-                                    </span>
+                                    </div>
                                 </div>
                                 );
                             })}
