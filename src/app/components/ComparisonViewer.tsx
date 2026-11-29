@@ -13,6 +13,15 @@ import { TiketTabs } from './ui/TiketTabs';
 import { calculateDiff, hasAnyDifferences, getChangedAreas } from '../../utils/diffUtils';
 import type { DiffHighlights } from '../../utils/diffUtils';
 
+// DLP Assets / TTD Promo Asset keep their real banners nested inside form_data (a synthetic wrapper BannerFixed can't render):
+// resolve the one that is shown in the comparison (DLP: mobile header, TTD: first of 2:1 / 3:1 / 5:1).
+const previewFormOf = (fd: any): any => {
+    if (!fd) return fd;
+    if (fd.bannerCategory === 'DLP Assets' && fd.dlp?.header) return fd.dlp.header.mobileForm || fd.dlp.header.desktopForm || fd;
+    if (fd.bannerCategory === 'TTD Promo Asset' && fd.ttd) return fd.ttd.banner2x1 || fd.ttd.banner3x1 || fd.ttd.banner5x1 || fd;
+    return fd;
+};
+
 interface ComparisonViewerProps {
     isOpen: boolean;
     onClose: () => void;
@@ -180,16 +189,16 @@ export function ComparisonViewer({
     // Metadata comparison - MUST be before early return to follow Rules of Hooks
     const metadataComparison = useMemo(() => {
         if (!historyItem || !currentBanner) return null;
-        const currentFormData = (currentBanner as any).form_data || (currentBanner as any).formData;
-        const historyFormData = historyItem.form_data;
+        const currentFormData = previewFormOf((currentBanner as any).form_data || (currentBanner as any).formData);
+        const historyFormData = previewFormOf(historyItem.form_data);
         if (!currentFormData || !historyFormData) return null;
         return compareMetadata(currentFormData, historyFormData);
     }, [currentBanner, historyItem]);
 
     const visualIdentical = useMemo(() => {
         if (!historyItem || !currentBanner) return true;
-        const currentFormData = (currentBanner as any).form_data || (currentBanner as any).formData;
-        const historyFormData = historyItem.form_data;
+        const currentFormData = previewFormOf((currentBanner as any).form_data || (currentBanner as any).formData);
+        const historyFormData = previewFormOf(historyItem.form_data);
         if (!currentFormData || !historyFormData) return true;
         return areVisualsIdentical(currentFormData, historyFormData);
     }, [currentBanner, historyItem]);
@@ -225,8 +234,8 @@ export function ComparisonViewer({
             entryPointSubtextDiff: false,
         };
         
-        const currentFormData = (currentBanner as any).form_data || (currentBanner as any).formData;
-        const historyFormData = historyItem.form_data;
+        const currentFormData = previewFormOf((currentBanner as any).form_data || (currentBanner as any).formData);
+        const historyFormData = previewFormOf(historyItem.form_data);
         
         if (!currentFormData || !historyFormData) return {
             headlineDiff: false,
@@ -265,9 +274,9 @@ export function ComparisonViewer({
 
     // Helper to render banner content
     const renderBanner = (data: any, isCurrent: boolean, currentScale: number, currentPan: {x: number, y: number}, ref: React.RefObject<HTMLDivElement>) => {
-        const formData = isCurrent 
+        const formData = previewFormOf(isCurrent 
             ? ((currentBanner as any).form_data || (currentBanner as any).formData) 
-            : data?.form_data;
+            : data?.form_data);
         
         const imageUrl = isCurrent ? currentBanner.imageUrl : null;
         

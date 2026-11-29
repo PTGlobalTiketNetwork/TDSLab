@@ -383,6 +383,16 @@ app.put(`${ROUTE_PREFIX}/banners/:id`, async (c) => {
     let actionType: 'published' | 'edited' | 'restored' | null = null;
     
     if (isPublishing) {
+        // First publish of a draft that was never published (e.g. a fresh project or a duplicate): there is no earlier
+        // published version to keep, so it stays at its current version (v1) with no history snapshot and counts as "published".
+        // The draft is not a version; version 2 only appears when a published banner is edited and published again.
+        const priorHistory = oldBanner ? await kv.getByPrefix(`banner_history:${id}:`) : [];
+        const isFirstPublish = !banner.restore_note && (!oldBanner || (oldBanner.status === 'draft' && priorHistory.length === 0));
+
+        if (isFirstPublish) {
+            banner.version = currentVer;
+            actionType = 'published';
+        } else {
         // 3. CREATE HISTORY SNAPSHOT (The "Copy")
         // Before updating anything, save the OLD DATA as a history entry.
         if (oldBanner) {
@@ -416,29 +426,14 @@ app.put(`${ROUTE_PREFIX}/banners/:id`, async (c) => {
         banner.version = currentVer + 1;
         
         // 5. DETERMINE ACTION TYPE
-        // CASE A: Truly New Publish (no oldBanner exists)
-        if (!oldBanner) {
-            actionType = 'published';
-        }
-        // CASE C: Restored (has restore_note)
-        else if (banner.restore_note) {
+        // Restored (has restore_note)
+        if (banner.restore_note) {
             actionType = 'restored';
         }
-        // CASE A/B: Draft being published - check if it was ever published before
-        else if (oldBanner.status === 'draft') {
-            // Check if this banner has any history (was it ever published before?)
-            const historyItems = await kv.getByPrefix(`banner_history:${id}:`);
-            if (historyItems.length === 0) {
-                // No history = first time publishing (new banner)
-                actionType = 'published';
-            } else {
-                // Has history = was published before, user edited and saved as draft, now publishing again
-                actionType = 'edited';
-            }
-        }
-        // CASE B: Edit (existing published banner being updated)
-        else if (oldBanner.status === 'published') {
+        // Edit: a published banner updated, or a draft of a banner that was published before (it has history)
+        else {
             actionType = 'edited';
+        }
         }
     } else {
         // DRAFT MODE: Overwrite without incrementing
