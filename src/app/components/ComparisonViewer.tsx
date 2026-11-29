@@ -294,6 +294,20 @@ export function ComparisonViewer({
         return hasAnyDifferences(diffHighlights);
     }, [diffHighlights]);
 
+    // Which sub-banners (TTD / DLP) differ from the compared version, so the pills can flag them
+    const changedSubs = useMemo(() => {
+        const out = new Set<string>();
+        if (!historyItem || !currentBanner) return out;
+        const cur = (currentBanner as any).form_data || (currentBanner as any).formData;
+        for (const it of subItems) {
+            const a = subFormOf(cur, it.id);
+            const b = subFormOf(historyItem.form_data, it.id);
+            if (!a || !b) { if (a || b) out.add(it.id); continue; }
+            if (hasAnyDifferences(calculateDiff(a, b, activeLanguage))) out.add(it.id);
+        }
+        return out;
+    }, [currentBanner, historyItem, activeLanguage, subItems]);
+
     const changedAreas = useMemo(() => {
         return getChangedAreas(diffHighlights);
     }, [diffHighlights]);
@@ -377,8 +391,8 @@ export function ComparisonViewer({
                         <DialogTitle className="text-lg font-bold text-[#303135]">Version Comparison</DialogTitle>
                         
                         {/* Highlight Changes Toggle */}
-                        {hasDifferences && (
-                          <div className="flex items-center gap-2 bg-[#f8f9fd] px-3 py-1.5 rounded-lg border border-[#d8dce8] ml-4">
+                        {(hasDifferences || subItems.length > 1) && (
+                          <div className={`flex items-center gap-2 bg-[#f8f9fd] px-3 py-1.5 rounded-lg border border-[#d8dce8] ml-4 ${hasDifferences ? '' : 'opacity-50'}`} title={hasDifferences ? undefined : 'No changes in this banner. Check the other sizes marked with a dot.'}>
                             <label htmlFor="highlight-toggle-viewer" className="text-xs font-medium text-[#303135] cursor-pointer select-none">
                               Highlight Changes
                             </label>
@@ -386,6 +400,7 @@ export function ComparisonViewer({
                               id="highlight-toggle-viewer"
                               role="switch"
                               aria-checked={highlightChanges}
+                              disabled={!hasDifferences}
                               onClick={() => setHighlightChanges(!highlightChanges)}
                               className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-[#007BFF] focus:ring-offset-1 ${
                                 highlightChanges ? 'bg-[#007BFF]' : 'bg-[#d8dce8]'
@@ -430,6 +445,7 @@ export function ComparisonViewer({
                                     className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${it.id === activeSub ? 'bg-white text-[#007BFF] shadow-sm' : 'text-[#71747d] hover:text-[#303135]'}`}
                                 >
                                     {it.label}
+                                    {changedSubs.has(it.id) && <span className="ml-1.5 inline-block w-1.5 h-1.5 rounded-full bg-[#FF9800] align-middle" title="Changed" />}
                                 </button>
                             ))}
                         </div>
