@@ -11,8 +11,9 @@ interface SignUpProps {
 }
 
 export function SignUp({ onSwitchToLogin, onSignUpSuccess }: SignUpProps) {
+  const EMAIL_DOMAIN = '@tiket.com';
   const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
+  const [emailUsername, setEmailUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [signupError, setSignupError] = useState<string | null>(null);
@@ -20,9 +21,17 @@ export function SignUp({ onSwitchToLogin, onSignUpSuccess }: SignUpProps) {
 
   const handleSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
     setSignupError(null);
     setExistingAccount(false);
+
+    const email = `${emailUsername}${EMAIL_DOMAIN}`;
+
+    if (!emailUsername) {
+      setSignupError('Email is required.');
+      return;
+    }
+
+    setLoading(true);
 
     try {
       // Call the server endpoint for signup
@@ -101,14 +110,17 @@ export function SignUp({ onSwitchToLogin, onSignUpSuccess }: SignUpProps) {
 
         <div className="flex flex-col gap-[8px]">
           <label className="text-[14px] font-medium text-[#303135]">Email</label>
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full px-[12px] py-[10px] rounded-[8px] border border-[#d8dce8] focus:border-[#007BFF] focus:ring-1 focus:ring-[#007BFF] outline-none transition-all text-[14px]"
-            placeholder="name@company.com"
-            required
-          />
+          <div className="w-full flex items-center rounded-[8px] border border-[#d8dce8] focus-within:border-[#007BFF] focus-within:ring-1 focus-within:ring-[#007BFF] transition-all">
+            <input
+              type="text"
+              value={emailUsername}
+              onChange={(e) => setEmailUsername(e.target.value.replace(/@.*$/, ''))}
+              className="min-w-0 flex-1 px-[12px] py-[10px] rounded-l-[8px] outline-none text-[14px]"
+              placeholder="name"
+              required
+            />
+            <span className="px-[12px] py-[10px] text-[14px] text-[#71747d] select-none">{EMAIL_DOMAIN}</span>
+          </div>
         </div>
 
         <div className="flex flex-col gap-[8px]">

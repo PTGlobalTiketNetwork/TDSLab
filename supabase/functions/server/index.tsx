@@ -151,6 +151,11 @@ app.get(`${ROUTE_PREFIX}/health`, (c) => {
 app.post(`${ROUTE_PREFIX}/signup`, async (c) => {
   try {
     const { email, password, name } = await c.req.json();
+
+    if (!email || !email.toLowerCase().endsWith("@tiket.com")) {
+      return c.json({ error: "Only @tiket.com email addresses can sign up." }, 400);
+    }
+
     const supabase = getSupabase();
 
     const { data, error } = await supabase.auth.admin.createUser({

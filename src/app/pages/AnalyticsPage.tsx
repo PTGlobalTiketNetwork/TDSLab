@@ -102,7 +102,7 @@ function toSlices(data: { name: string; value: number }[], order: string[]): Sli
   return slices;
 }
 
-function ChartTooltip({ active, payload, label, unit = 'banners' }: any) {
+function ChartTooltip({ active, payload, label, unit = 'projects' }: any) {
   if (!active || !payload?.length) return null;
   const p = payload[0];
   return (
@@ -167,7 +167,7 @@ function BreakdownCard({ title, data, order }: { title: string; data: { name: st
               {style === 'donut' && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                   <span className="text-[26px] font-bold leading-[30px] text-[#303135]">{total}</span>
-                  <span className="text-[12px] text-[#71747d]">banners</span>
+                  <span className="text-[12px] text-[#71747d]">projects</span>
                 </div>
               )}
             </div>
@@ -215,7 +215,7 @@ export function AnalyticsPage({ isSidebarCollapsed = false }: { isSidebarCollaps
   useEffect(() => {
     BannerService.listBanners()
       .then(setBanners)
-      .catch(() => toast.custom((id) => <TiketSnackbar id={id} message="Failed to load banners" variant="error" />))
+      .catch(() => toast.custom((id) => <TiketSnackbar id={id} message="Failed to load projects" variant="error" />))
       .finally(() => setLoading(false));
   }, []);
 
@@ -315,9 +315,9 @@ export function AnalyticsPage({ isSidebarCollapsed = false }: { isSidebarCollaps
   const who = creators.length === 0 ? 'the team' : creators.join(', ');
   const hoursText = String(Number(hoursSaved.toFixed(2))); // exact, up to 2 decimals (29.5 stays 29.5)
   const summaryText =
-    `Between ${rangeLabel}, ${who} created ${cur.created} banner${cur.created === 1 ? '' : 's'} with TDS Lab ` +
-    `(${cur.assets} deliverable assets across EN and ID), ${cur.published} of them published. ` +
-    (avgToolMin !== null ? `Each took on average ${fmtMin(avgToolMin)} minutes in the tool (measured on ${tracked.length} banner${tracked.length === 1 ? '' : 's'}) ` : 'Each took far less time in the tool ') +
+    `Between ${rangeLabel}, ${who} created ${cur.created} project${cur.created === 1 ? '' : 's'} with TDS Lab ` +
+    `(${cur.assets} deliverable assets across EN and ID, about ${cur.created ? Number((cur.assets / cur.created).toFixed(1)) : 0} per project), ${cur.published} of them published. ` +
+    (avgToolMin !== null ? `Each took on average ${fmtMin(avgToolMin)} minutes in the tool (measured on ${tracked.length} project${tracked.length === 1 ? '' : 's'}) ` : 'Each took far less time in the tool ') +
     `against an estimated ${minutes}-minute manual baseline, saving about ${hoursText} hours of design time.`;
 
   const copySummary = async () => {
@@ -377,16 +377,16 @@ export function AnalyticsPage({ isSidebarCollapsed = false }: { isSidebarCollaps
 
         {/* KPIs */}
         <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-[16px]">
-          {kpi('Banners created', cur.created, <Delta now={cur.created} before={prev.created} />)}
-          {kpi('Assets delivered', cur.assets, <Delta now={cur.assets} before={prev.assets} />, 'EN + ID counted separately')}
+          {kpi('Projects created', cur.created, <Delta now={cur.created} before={prev.created} />)}
+          {kpi('Assets delivered', cur.assets, <Delta now={cur.assets} before={prev.assets} />, cur.created ? `≈ ${Number((cur.assets / cur.created).toFixed(1))} assets per project · EN + ID counted separately` : 'EN + ID counted separately')}
           {kpi('Estimated hours saved', hoursText, <Delta now={hoursSaved} before={prevHours} />, `${minutes} min manual − time in tool`)}
-          {kpi('Avg time in tool', avgToolMin !== null ? `${fmtMin(avgToolMin)} min` : '–', undefined, avgToolMin !== null ? `Measured on ${tracked.length} of ${cur.created} banners` : 'No tracked banners yet (tracking started recently)')}
-          {kpi('Published', cur.created ? `${Math.round((cur.published / cur.created) * 100)}%` : '–', <span className="text-[12px] text-[#71747d]">{cur.published} of {cur.created} banners</span>)}
+          {kpi('Avg time in tool', avgToolMin !== null ? `${fmtMin(avgToolMin)} min` : '–', undefined, avgToolMin !== null ? `Measured on ${tracked.length} of ${cur.created} projects` : 'No tracked projects yet (tracking started recently)')}
+          {kpi('Published', cur.created ? `${Math.round((cur.published / cur.created) * 100)}%` : '–', <span className="text-[12px] text-[#71747d]">{cur.published} of {cur.created} projects</span>)}
         </div>
 
         {/* Trend */}
         <Card
-          title="Banners created over time"
+          title="Projects created over time"
           action={<Segmented<'bar' | 'area'> value={trendStyle} onChange={setTrendStyle} options={[{ value: 'bar', label: 'Bar' }, { value: 'area', label: 'Area' }]} />}
         >
           <div style={{ height: 260 }}>
@@ -397,7 +397,7 @@ export function AnalyticsPage({ isSidebarCollapsed = false }: { isSidebarCollaps
                   <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: '#71747d' }} interval="preserveStartEnd" minTickGap={24} />
                   <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: '#71747d' }} />
                   <Tooltip cursor={{ fill: '#f8f9fd' }} content={<ChartTooltip />} />
-                  <Bar dataKey="value" name="Banners" fill={SERIES[0]} radius={[4, 4, 0, 0]} maxBarSize={64} isAnimationActive={false} />
+                  <Bar dataKey="value" name="Projects" fill={SERIES[0]} radius={[4, 4, 0, 0]} maxBarSize={64} isAnimationActive={false} />
                 </BarChart>
               ) : (
                 <AreaChart data={trend} margin={{ left: -20, right: 8, top: 8 }}>
@@ -411,7 +411,7 @@ export function AnalyticsPage({ isSidebarCollapsed = false }: { isSidebarCollaps
                   <XAxis dataKey="name" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: '#71747d' }} interval="preserveStartEnd" minTickGap={24} />
                   <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: '#71747d' }} />
                   <Tooltip cursor={{ stroke: '#d8dce8' }} content={<ChartTooltip />} />
-                  <Area type="monotone" dataKey="value" name="Banners" stroke={SERIES[0]} strokeWidth={2} fill="url(#trendFill)" dot={{ r: 3, fill: SERIES[0], stroke: '#ffffff', strokeWidth: 2 }} activeDot={{ r: 5, fill: SERIES[0], stroke: '#ffffff', strokeWidth: 2 }} isAnimationActive={false} />
+                  <Area type="monotone" dataKey="value" name="Projects" stroke={SERIES[0]} strokeWidth={2} fill="url(#trendFill)" dot={{ r: 3, fill: SERIES[0], stroke: '#ffffff', strokeWidth: 2 }} activeDot={{ r: 5, fill: SERIES[0], stroke: '#ffffff', strokeWidth: 2 }} isAnimationActive={false} />
                 </AreaChart>
               )}
             </ResponsiveContainer>
@@ -432,7 +432,7 @@ export function AnalyticsPage({ isSidebarCollapsed = false }: { isSidebarCollaps
               <thead>
                 <tr className="text-left text-[12px] text-[#71747d] border-b border-[#f0f2f7]">
                   <th className="py-[8px] font-medium">Creator</th>
-                  <th className="py-[8px] font-medium text-right">Banners</th>
+                  <th className="py-[8px] font-medium text-right">Projects</th>
                   <th className="py-[8px] font-medium text-right">Published</th>
                   <th className="py-[8px] font-medium text-right">Assets</th>
                   <th className="py-[8px] font-medium text-right">Share</th>
@@ -458,7 +458,7 @@ export function AnalyticsPage({ isSidebarCollapsed = false }: { isSidebarCollaps
           <p className="text-[14px] leading-[22px] text-[#303135] bg-[#f8f9fd] rounded-[8px] p-[16px]">{summaryText}</p>
           <div className="flex flex-wrap items-center justify-between gap-[12px]">
             <label className="flex items-center gap-[8px] text-[13px] text-[#71747d]">
-              Manual time per banner (baseline, assumption)
+              Manual time per project (baseline, assumption)
               <input
                 type="number"
                 min={1}
@@ -473,7 +473,7 @@ export function AnalyticsPage({ isSidebarCollapsed = false }: { isSidebarCollaps
             </button>
           </div>
           <p className="text-[12px] text-[#aeb2be]">
-            Counts only banners that still exist: deleted banners are not included. The creation date is when the banner was first saved.
+            Counts only projects that still exist: deleted projects are not included. The creation date is when the project was first saved.
           </p>
         </Card>
       </div>
