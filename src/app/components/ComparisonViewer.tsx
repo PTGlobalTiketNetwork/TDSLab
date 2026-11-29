@@ -466,28 +466,30 @@ export function ComparisonViewer({
                             <span className="px-3 py-1.5 bg-blue-600 text-white text-xs font-bold rounded-full shadow-md">
                                 Current Version
                             </span>
-                            
-                            {/* Changes Detected Banner - Next to Current Version Chip */}
-                            {highlightChanges && hasDifferences && (
-                                <div className="bg-[#FFF4E6] border border-[#FFE0B2] px-3 py-1.5 rounded-full shadow-md flex items-center gap-2">
-                                    <div className="flex items-center gap-2">
+                        </div>
+                        
+                        {/* Changes Detected Banner - centered at the top of the panel (side padding keeps it clear of the Current Version chip) */}
+                        {highlightChanges && hasDifferences && (
+                            <div className="absolute top-4 inset-x-0 z-10 flex justify-center px-[150px] pointer-events-none">
+                                <div className="bg-[#FFF4E6] border border-[#FFE0B2] px-3 py-1.5 rounded-2xl shadow-md flex items-center gap-2">
+                                    <div className="flex items-center gap-2 shrink-0">
                                         <div className="w-1.5 h-1.5 rounded-full bg-[#FF9800] animate-pulse" />
-                                        <span className="text-xs font-semibold text-[#E65100]">Changes:</span>
+                                        <span className="text-xs leading-none font-semibold text-[#E65100]">Changes:</span>
                                     </div>
-                                    <div className="flex gap-1.5">
+                                    <div className="flex flex-wrap justify-center gap-1.5">
                                         {changedAreas.map((area) => (
                                             <span
                                                 key={area}
-                                                className="px-2 py-0.5 bg-[#FFE0B2] text-[#E65100] text-[10px] font-medium rounded-full"
+                                                className="inline-flex items-center justify-center px-2 h-5 bg-[#FFE0B2] text-[#E65100] text-[10px] leading-none font-medium text-center rounded-full whitespace-nowrap"
                                             >
                                                 {area}
                                             </span>
                                         ))}
                                     </div>
                                 </div>
-                            )}
-                        </div>
-                        
+                            </div>
+                        )}
+
                         <div 
                             className="flex-1 w-full h-full cursor-grab active:cursor-grabbing flex items-center justify-center p-8 overflow-hidden"
                             onWheel={(e) => handleZoom(e.deltaY < 0 ? 1 : -1, 'left')}
