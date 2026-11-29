@@ -10,7 +10,7 @@ import { BANNER_SPECS } from '../../../config/banner-layouts';
 import { tagsToHtml, getCurrencyLabel, getUnitLabel, getDefaultPortraitContentOffsetY, getDefaultLandscapeContentScale, getDefaultPartnerLogoY, getDefaultPartnerLogoScale, getDefaultCampaignLogoY } from './utils/layoutUtils';
 import { BoundingBox } from './components/BoundingBox';
 import { ImageBox } from './components/ImageBox';
-import { PolaroidCollage, isPolaroidTemplate, unitBadgeAutoColor } from './components/PolaroidCollage';
+import { PolaroidCollage, VoucherDecorations, isPolaroidTemplate, unitBadgeAutoColor } from './components/PolaroidCollage';
 
 interface BannerLegacyProps {
     formData: BannerFormData; 
@@ -921,6 +921,8 @@ export const BannerLegacy = forwardRef<HTMLDivElement, BannerLegacyProps>(({
          <div className="absolute inset-0 pointer-events-none z-10" style={gradientStyle}>{solidGrad && solidGradEl({ left: 0, top: 0, bottom: 0, width: `${solidCov}%` })}</div>
          {formData.overlay2Enabled && !overlaySolid && <div className="absolute inset-0 pointer-events-none z-10" style={gradientStyle2} />}
          </>)}
+         {/* Gradient template: floating voucher decorations (same spots as the Highlight templates), above the overlay (z-10), below the text */}
+         {formData.ttdTemplate === 'gradient' && <div className="absolute inset-0 z-[15] pointer-events-none"><VoucherDecorations formData={formData} /></div>}
 
          <div className="absolute left-0 top-0 h-full w-[55%] z-20 pointer-events-none" style={{ transform: 'translateZ(0)' }}>
              {/* 3:1 (TTD) gets 12px more room on the left than the 2:1 */}
