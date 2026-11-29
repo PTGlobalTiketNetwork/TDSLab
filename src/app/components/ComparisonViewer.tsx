@@ -13,13 +13,36 @@ import { TiketTabs } from './ui/TiketTabs';
 import { calculateDiff, hasAnyDifferences, getChangedAreas } from '../../utils/diffUtils';
 import type { DiffHighlights } from '../../utils/diffUtils';
 
-// DLP Assets / TTD Promo Asset keep their real banners nested inside form_data (a synthetic wrapper BannerFixed can't render):
-// resolve the one that is shown in the comparison (DLP: mobile header, TTD: first of 2:1 / 3:1 / 5:1).
-const previewFormOf = (fd: any): any => {
-    if (!fd) return fd;
-    if (fd.bannerCategory === 'DLP Assets' && fd.dlp?.header) return fd.dlp.header.mobileForm || fd.dlp.header.desktopForm || fd;
-    if (fd.bannerCategory === 'TTD Promo Asset' && fd.ttd) return fd.ttd.banner2x1 || fd.ttd.banner3x1 || fd.ttd.banner5x1 || fd;
-    return fd;
+// DLP Assets / TTD Promo Asset keep their real banners nested inside form_data (a synthetic wrapper BannerFixed can't render).
+// Each nested banner is one "sub-banner" of the package; the comparison shows one at a time, picked with the pills in the header.
+type SubItem = { id: string; label: string };
+const subFormOf = (fd: any, id: string): any => {
+    if (!fd) return undefined;
+    if (fd.bannerCategory === 'TTD Promo Asset') return fd.ttd?.[id];
+    if (fd.bannerCategory === 'DLP Assets') {
+        if (id === 'header-mobile') return fd.dlp?.header?.mobileForm;
+        if (id === 'header-desktop') return fd.dlp?.header?.desktopForm;
+        return fd.dlp?.entryPoints?.[id];
+    }
+    return undefined;
+};
+const SUB_ITEMS: Record<string, SubItem[]> = {
+    'TTD Promo Asset': [
+        { id: 'banner2x1', label: '2:1' }, { id: 'banner3x1', label: '3:1' }, { id: 'banner5x1', label: '5:1' },
+    ],
+    'DLP Assets': [
+        { id: 'header-mobile', label: 'Header Mobile' }, { id: 'header-desktop', label: 'Header Desktop' },
+        { id: 'ep-mobile-2x1', label: 'Entry 2:1' }, { id: 'ep-mobile-3x4', label: 'Entry 3:4' }, { id: 'ep-desktop', label: 'Entry 5:1' },
+    ],
+};
+/** Sub-banners that exist in the current or the compared version (empty for ordinary banners). */
+const subItemsOf = (...fds: any[]): SubItem[] => {
+    const cat = fds.find((f) => f && SUB_ITEMS[f.bannerCategory])?.bannerCategory;
+    return cat ? SUB_ITEMS[cat].filter((it) => fds.some((f) => subFormOf(f, it.id))) : [];
+};
+const previewFormOf = (fd: any, sub: string): any => {
+    if (!fd || !SUB_ITEMS[fd.bannerCategory]) return fd;
+    return subFormOf(fd, sub); // undefined = this version doesn't have that sub-banner
 };
 
 interface ComparisonViewerProps {
@@ -64,6 +87,9 @@ export function ComparisonViewer({
     
     // Language state (NEW)
     const [activeLanguage, setActiveLanguage] = useState<'en' | 'id'>('en');
+    const [subPick, setSubPick] = useState<string | null>(null);
+    const subItems = subItemsOf((currentBanner as any)?.form_data || (currentBanner as any)?.formData, historyItem?.form_data);
+    const activeSub = subItems.find((it) => it.id === subPick)?.id ?? subItems[0]?.id ?? '';
     
     // Highlight Changes Toggle
     const [highlightChanges, setHighlightChanges] = useState(false);
@@ -189,19 +215,19 @@ export function ComparisonViewer({
     // Metadata comparison - MUST be before early return to follow Rules of Hooks
     const metadataComparison = useMemo(() => {
         if (!historyItem || !currentBanner) return null;
-        const currentFormData = previewFormOf((currentBanner as any).form_data || (currentBanner as any).formData);
-        const historyFormData = previewFormOf(historyItem.form_data);
+        const currentFormData = previewFormOf((currentBanner as any).form_data || (currentBanner as any).formData, activeSub);
+        const historyFormData = previewFormOf(historyItem.form_data, activeSub);
         if (!currentFormData || !historyFormData) return null;
         return compareMetadata(currentFormData, historyFormData);
-    }, [currentBanner, historyItem]);
+    }, [currentBanner, historyItem, activeSub]);
 
     const visualIdentical = useMemo(() => {
         if (!historyItem || !currentBanner) return true;
-        const currentFormData = previewFormOf((currentBanner as any).form_data || (currentBanner as any).formData);
-        const historyFormData = previewFormOf(historyItem.form_data);
+        const currentFormData = previewFormOf((currentBanner as any).form_data || (currentBanner as any).formData, activeSub);
+        const historyFormData = previewFormOf(historyItem.form_data, activeSub);
         if (!currentFormData || !historyFormData) return true;
         return areVisualsIdentical(currentFormData, historyFormData);
-    }, [currentBanner, historyItem]);
+    }, [currentBanner, historyItem, activeSub]);
 
     const changesSummary = useMemo(() => {
         if (!metadataComparison) return null;
@@ -234,8 +260,8 @@ export function ComparisonViewer({
             entryPointSubtextDiff: false,
         };
         
-        const currentFormData = previewFormOf((currentBanner as any).form_data || (currentBanner as any).formData);
-        const historyFormData = previewFormOf(historyItem.form_data);
+        const currentFormData = previewFormOf((currentBanner as any).form_data || (currentBanner as any).formData, activeSub);
+        const historyFormData = previewFormOf(historyItem.form_data, activeSub);
         
         if (!currentFormData || !historyFormData) return {
             headlineDiff: false,
@@ -262,7 +288,7 @@ export function ComparisonViewer({
         };
         
         return calculateDiff(currentFormData, historyFormData, activeLanguage);
-    }, [currentBanner, historyItem, activeLanguage]);
+    }, [currentBanner, historyItem, activeLanguage, activeSub]);
 
     const hasDifferences = useMemo(() => {
         return hasAnyDifferences(diffHighlights);
@@ -276,7 +302,7 @@ export function ComparisonViewer({
     const renderBanner = (data: any, isCurrent: boolean, currentScale: number, currentPan: {x: number, y: number}, ref: React.RefObject<HTMLDivElement>) => {
         const formData = previewFormOf(isCurrent 
             ? ((currentBanner as any).form_data || (currentBanner as any).formData) 
-            : data?.form_data);
+            : data?.form_data, activeSub);
         
         const imageUrl = isCurrent ? currentBanner.imageUrl : null;
         
@@ -346,6 +372,21 @@ export function ComparisonViewer({
                     <div className="flex items-center gap-4">
                         <DialogTitle className="text-lg font-bold text-[#303135]">Version Comparison</DialogTitle>
                         
+                        {/* Sub-banner picker (TTD / DLP packages hold several banners) */}
+                        {subItems.length > 1 && (
+                            <div className="flex items-center gap-1 bg-[#f8f9fd] p-1 rounded-lg border border-[#d8dce8] ml-2">
+                                {subItems.map((it) => (
+                                    <button
+                                        key={it.id}
+                                        onClick={() => setSubPick(it.id)}
+                                        className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${it.id === activeSub ? 'bg-white text-[#007BFF] shadow-sm' : 'text-[#71747d] hover:text-[#303135]'}`}
+                                    >
+                                        {it.label}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
+
                         {/* Highlight Changes Toggle */}
                         {hasDifferences && (
                           <div className="flex items-center gap-2 bg-[#f8f9fd] px-3 py-1.5 rounded-lg border border-[#d8dce8] ml-4">
