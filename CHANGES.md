@@ -1,6 +1,6 @@
 # Perubahan
 
-Rangkuman buat diskusi. Semua PR dibuat oleh **yojdottix** dan sudah **merged** ke `main` (26–28 Nov 2026).
+Rangkuman buat diskusi. Semua PR dibuat oleh **yojdottix** dan sudah **merged** ke `main` (26–29 Nov 2026).
 
 > **PR #13 tidak ada** di repo `PTGlobalTiketNetwork/TDSLab` (nomor itu tidak terpakai sebagai PR maupun issue), jadi tidak masuk rangkuman ini.
 
@@ -14,6 +14,9 @@ Rangkuman buat diskusi. Semua PR dibuat oleh **yojdottix** dan sudah **merged** 
 | #18 | Fix TTD Promo photo drag-to-reorder not working | `fix-polaroid-photo-drag-reorder` | 1 | 28 Nov 2026 |
 | #19 | Fix empty gap after rich text headline formatting | `fix-richtext-trailing-newline-gap` | 5 | 28 Nov 2026 |
 | #20 | Fix custom nudge text off-center vertically | `fix-custom-nudge-vertical-centering` | 1 | 28 Nov 2026 |
+| #21 | Floating voucher decorations for TTD gradient template | `feat/todo-gradient-voucher-float` | 5 | 29 Nov 2026 |
+| #22 | First publish stays v1, and Version Comparison works for TTD/DLP | `fix/draft-first-publish-version-and-compare-preview` | 3 | 29 Nov 2026 |
+| #23 | Auto-append @tiket.com on login/sign up, Projects wording in Analytics | `feat/login-page-auto-tiket` | 4 | 29 Nov 2026 |
 
 ---
 
@@ -314,3 +317,67 @@ Teks nudge "Custom" (bebas, misal 2 baris "All packages" / "Discount") terlihat 
 ## Perlu dicek
 - Belum dites manual di browser — baru lolos `pnpm build`.
 - Cek juga preset nudge (Discount, Start from, dst) memang tidak ikut bergeser.
+
+---
+
+# PR #21 — Voucher melayang untuk template Gradient (To Do)
+
+## Intinya
+Dekorasi voucher (bentuk tiket kuning yang menyembul dari tepi atas/bawah banner) yang sebelumnya hanya ada di template Highlight (polaroid) sekarang juga bisa dipakai di template **Gradient** pada TTD Promo Asset.
+
+## Detail
+- Posisi, bentuk, dan default slider (Scale, Position X/Y, Rotation) disalin persis dari template Highlight 2 per rasio (2:1, 3:1, 5:1), jadi tampilannya konsisten antar template.
+- Komponen baru `VoucherDecorations` (di `PolaroidCollage.tsx`) menggambar voucher tanpa collage, ukurannya dalam % banner sehingga jalan di container mana pun. Dirender di `BannerLegacy` (2:1/3:1) dan `BannerDesktop51` (5:1), di atas gradient overlay dan di bawah teks.
+- Kontrol voucher (toggle, warna, slider atas/bawah, reset) dipisah dari `PolaroidVisualFields` jadi komponen `VoucherFields`, dipakai bersama oleh template Highlight dan Gradient. Di template Gradient kartunya muncul di bawah kartu Gradient Overlay (tab Visual & Logo).
+- Data tetap di field `polaroidVouchers`, tanpa perubahan skema, jadi banner lama tidak terpengaruh.
+
+## Perlu dicek
+- Baru lolos `pnpm build`; belum dites di browser, termasuk hasil download/export banner.
+- Cek di tiap rasio (2:1, 3:1, 5:1) bahwa voucher tidak mengganggu keterbacaan teks; voucher ada di bawah teks tapi di atas overlay.
+
+---
+
+# PR #22 — Versi publish pertama tetap v1 + Version Comparison untuk To Do/DLP
+
+## Intinya
+1. **Publish pertama tetap v1** — project baru atau hasil Duplicate yang di-publish tidak lagi langsung jadi v2.
+2. **Version Comparison jalan di To Do dan DLP** — preview yang tadinya kosong sekarang tampil, dengan pilihan sub-banner.
+3. **Highlight Changes** bisa dipakai untuk perubahan khas To Do.
+
+## Detail
+
+**Hitungan versi (edge function)**
+- Penyebab: server selalu menaikkan versi saat publish (`currentVer + 1`). Draft v1 yang belum pernah di-publish dianggap versi lama, disimpan ke history, lalu langsung jadi v2. Efek sampingnya activity log selalu menulis "edited banner … to v2" meski itu publish pertama.
+- Sekarang: publish pertama dari draft yang belum pernah di-publish tetap v1, tanpa snapshot history, dan activity tercatat "published". v2 baru muncul saat banner yang sudah ter-publish diedit lalu di-publish lagi. Restore tidak berubah.
+- Data lama tidak diubah (project yang sudah terlanjur v2, mis. Habitat, tetap v2).
+
+**Version Comparison (`ComparisonViewer.tsx`)**
+- Penyebab preview kosong ("Legacy Preview Disabled"): To Do dan DLP menyimpan banner aslinya bersarang di `form_data.ttd` / `form_data.dlp`, tapi viewer menyerahkan wrapper luarnya langsung ke renderer.
+- Pilihan sub-banner di baris sendiri di bawah header. To Do: 2:1, 3:1, 5:1. DLP: Header Mobile, Header Desktop, Entry 2:1, Entry 3:4, Entry 5:1. Ukuran yang berbeda dari versi pembanding diberi titik oranye.
+- Banner Desktop 5:1 / 4:1 sebelumnya render kosong (lebar container 0, karena banner ini mengukur lebar induknya); sekarang kotaknya diberi lebar tetap.
+- Toggle "Highlight Changes" selalu tampil untuk paket; redup dan tidak bisa diklik kalau ukuran yang dipilih tidak berubah.
+- Bar "Changes:" jadi satu baris, di tengah atas panel.
+
+**Deteksi perubahan (`diffUtils.ts`)**
+- Ikut terdeteksi: template (Gradient/Highlight), foto dan pengaturan polaroid termasuk voucher, overlay, key visual desktop, serta skala dan posisi konten 5:1.
+
+## Perlu dicek
+- Brand Icon (To Do) tidak ada di pilihan sub-banner.
+- Belum dites di browser, dan edge function (Deno) tidak tercakup `pnpm build`.
+
+---
+
+# PR #23 — Email @tiket.com otomatis + istilah "Projects" di Analytics
+
+## Intinya
+1. **Login dan Sign Up** — user cukup mengetik username, `@tiket.com` ditambahkan otomatis. Server menolak sign up dengan domain lain.
+2. **Analytics** — "Banners" diganti "Projects", dan ditampilkan rata-rata asset per project supaya mudah dijelaskan: 1 project outputnya berapa asset.
+
+## Detail
+- `Login.tsx` / `SignUp.tsx`: input email jadi username + suffix `@tiket.com` yang tidak bisa diubah; kalau user menempel email lengkap, bagian setelah `@` dibuang.
+- Edge function `/signup`: menolak email yang tidak berakhiran `@tiket.com` (400).
+- `AnalyticsPage.tsx`: kartu "Projects created", judul grafik "Projects created over time", kolom "Projects" di tabel By creator, sub-teks kartu, kalimat ringkasan, dan toast error ikut diganti. Kartu Assets delivered menampilkan "≈ N assets per project · EN + ID counted separately", dan kalimat ringkasan memuat "about N per project".
+- Hanya teks tampilan yang berubah; nama variabel/field di kode tetap `banner`, tanpa perubahan data.
+
+## Perlu dicek
+- Belum dites di browser.
