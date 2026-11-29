@@ -276,32 +276,7 @@ export function PolaroidVisualFields({ formData, onChange }: Props) {
     );
   };
 
-  type Voucher = NonNullable<NonNullable<BannerFormData['polaroidVouchers']>['top']>;
-  const setVoucher = (pos: 'top' | 'bottom', patch: Partial<Voucher>) =>
-    onChange({ polaroidVouchers: { ...formData.polaroidVouchers, [pos]: { ...formData.polaroidVouchers?.[pos], ...patch } } });
-  const voucherCard = (pos: 'top' | 'bottom') => {
-    const v = formData.polaroidVouchers?.[pos] ?? {};
-    const d = voucherDefaults(formData, pos);
-    return (
-      <div key={pos} className="flex flex-col gap-[12px] rounded-[10px] border border-[#e9ebef] p-[12px] bg-white">
-        <div className="flex items-center justify-between">
-          <span className="text-[13px] font-bold text-[#303135]">{pos === 'top' ? 'Top voucher' : 'Bottom voucher'}</span>
-          <Switch checked={!!v.enabled} onCheckedChange={(checked) => setVoucher(pos, { enabled: checked })} className="data-[state=checked]:bg-[#007BFF]" />
-        </div>
-        {v.enabled && (
-          <>
-            {slider('Scale', v.scale ?? d.scale, '%', 75, 120, d.scale, (scale) => setVoucher(pos, { scale }))}
-            {slider('Position X', v.x ?? d.x, '%', -5, 5, d.x, (x) => setVoucher(pos, { x }))}
-            {slider('Position Y', v.y ?? d.y, '%', -5, 5, d.y, (y) => setVoucher(pos, { y }))}
-            {slider('Rotation', v.rotate ?? d.rotate, '°', -15, 15, d.rotate, (rotate) => setVoucher(pos, { rotate }))}
-          </>
-        )}
-      </div>
-    );
-  };
-
   const isGradient = formData.polaroidBgMode === 'gradient';
-  const vouchersOn = !!(formData.polaroidVouchers?.top?.enabled || formData.polaroidVouchers?.bottom?.enabled);
   return (
     <>
       <div className="flex flex-col gap-[12px] rounded-[12px] border border-[#e9ebef] p-[16px] w-full">
@@ -407,49 +382,7 @@ export function PolaroidVisualFields({ formData, onChange }: Props) {
         )}
       </div>
 
-      <div className="flex flex-col gap-[12px] rounded-[12px] border border-[#e9ebef] p-[16px] w-full">
-        <div className="flex items-center justify-between">
-          <div className="flex flex-col">
-            <label className="text-[14px] font-bold text-[#303135]">Voucher</label>
-            <span className="text-[12px] text-[#71747d]">Ticket shapes peeking in from the top and bottom edge.</span>
-          </div>
-          <Switch
-            checked={vouchersOn}
-            onCheckedChange={(checked) => onChange({ polaroidVouchers: { ...formData.polaroidVouchers, top: { ...formData.polaroidVouchers?.top, enabled: checked }, bottom: { ...formData.polaroidVouchers?.bottom, enabled: checked } } })}
-            className="data-[state=checked]:bg-[#007BFF]"
-          />
-        </div>
-        {vouchersOn && (
-          <>
-          <ColorPicker
-            value={(formData.polaroidVouchers?.top?.color || formData.polaroidVouchers?.bottom?.color || DEFAULT_VOUCHER_COLOR)}
-            onChange={(c) => onChange({ polaroidVouchers: { ...formData.polaroidVouchers, top: { ...formData.polaroidVouchers?.top, color: c }, bottom: { ...formData.polaroidVouchers?.bottom, color: c } } })}
-            defaultValue={DEFAULT_VOUCHER_COLOR}
-            trigger={
-              <button type="button" className="flex items-center gap-2 w-full text-left bg-[#F8F9FD] p-2 rounded-lg border border-[#d8dce8] hover:border-[#b9bfcc]">
-                <div className="w-[16px] h-[16px] rounded-full border border-[#d8dce8] shrink-0 shadow-sm" style={{ backgroundColor: (formData.polaroidVouchers?.top?.color || formData.polaroidVouchers?.bottom?.color || DEFAULT_VOUCHER_COLOR) }} />
-                <span className="text-sm text-[#71747d] font-medium uppercase truncate">{(formData.polaroidVouchers?.top?.color || formData.polaroidVouchers?.bottom?.color || DEFAULT_VOUCHER_COLOR)}</span>
-              </button>
-            }
-          />
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={() => onChange({ polaroidVouchers: Object.fromEntries((['top', 'bottom'] as const).map((k) => {
-              const { x, y, rotate, scale, ...rest } = formData.polaroidVouchers?.[k] ?? {};
-              return [k, rest];
-            })) })}
-            disabled={(['top', 'bottom'] as const).every((k) => { const v = formData.polaroidVouchers?.[k]; const d = voucherDefaults(formData, k); return (v?.x ?? d.x) === d.x && (v?.y ?? d.y) === d.y && (v?.rotate ?? d.rotate) === d.rotate && (v?.scale ?? d.scale) === d.scale; })}
-            className="flex items-center gap-[4px] text-[13px] font-semibold text-[#007BFF] hover:underline disabled:text-[#9EA0A5] disabled:no-underline"
-          >
-            <RotateCw size={12} /> Reset slider to default
-          </button>
-        </div>
-        {voucherCard('top')}
-        {voucherCard('bottom')}
-          </>
-        )}
-      </div>
+      <VoucherFields formData={formData} onChange={onChange} />
       <Dialog open={!!previewUrl} onOpenChange={(o) => { if (!o) setPreviewUrl(null); }}>
         <DialogContent className="max-w-[90vw] w-auto p-[16px]">
           <DialogTitle className="sr-only">Photo preview</DialogTitle>
@@ -457,5 +390,92 @@ export function PolaroidVisualFields({ formData, onChange }: Props) {
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/** Voucher decoration controls (toggle, colour, per-voucher sliders). Shared by the Highlight templates and the Gradient template. */
+export function VoucherFields({ formData, onChange }: Props) {
+  const slider = (label: string, value: number, unit: string, min: number, max: number, def: number, set: (v: number) => void) => (
+    <div className="flex flex-col gap-[6px]">
+      <div className="flex items-center justify-between">
+        <span className="text-[13px] font-medium text-[#303135]">{label}</span>
+        <div className="flex items-center gap-[8px]">
+          <span className="text-[13px] font-semibold text-[#007BFF]">{Math.round(value)}{unit}</span>
+          <button type="button" onClick={() => set(def)} className="text-[#71747d] hover:text-[#303135] transition-colors" title="Reset"><RotateCw size={12} /></button>
+        </div>
+      </div>
+      <Slider min={min} max={max} step={unit === '%' && max <= 100 && min < 0 ? 0.5 : 1} value={[value]} onValueChange={([v]) => set(v)} className="w-full" />
+    </div>
+  );
+
+  type Voucher = NonNullable<NonNullable<BannerFormData['polaroidVouchers']>['top']>;
+  const setVoucher = (pos: 'top' | 'bottom', patch: Partial<Voucher>) =>
+    onChange({ polaroidVouchers: { ...formData.polaroidVouchers, [pos]: { ...formData.polaroidVouchers?.[pos], ...patch } } });
+  const voucherCard = (pos: 'top' | 'bottom') => {
+    const v = formData.polaroidVouchers?.[pos] ?? {};
+    const d = voucherDefaults(formData, pos);
+    return (
+      <div key={pos} className="flex flex-col gap-[12px] rounded-[10px] border border-[#e9ebef] p-[12px] bg-white">
+        <div className="flex items-center justify-between">
+          <span className="text-[13px] font-bold text-[#303135]">{pos === 'top' ? 'Top voucher' : 'Bottom voucher'}</span>
+          <Switch checked={!!v.enabled} onCheckedChange={(checked) => setVoucher(pos, { enabled: checked })} className="data-[state=checked]:bg-[#007BFF]" />
+        </div>
+        {v.enabled && (
+          <>
+            {slider('Scale', v.scale ?? d.scale, '%', 75, 120, d.scale, (scale) => setVoucher(pos, { scale }))}
+            {slider('Position X', v.x ?? d.x, '%', -5, 5, d.x, (x) => setVoucher(pos, { x }))}
+            {slider('Position Y', v.y ?? d.y, '%', -5, 5, d.y, (y) => setVoucher(pos, { y }))}
+            {slider('Rotation', v.rotate ?? d.rotate, '°', -15, 15, d.rotate, (rotate) => setVoucher(pos, { rotate }))}
+          </>
+        )}
+      </div>
+    );
+  };
+
+  const vouchersOn = !!(formData.polaroidVouchers?.top?.enabled || formData.polaroidVouchers?.bottom?.enabled);
+  return (
+    <div className="flex flex-col gap-[12px] rounded-[12px] border border-[#e9ebef] p-[16px] w-full">
+      <div className="flex items-center justify-between">
+        <div className="flex flex-col">
+          <label className="text-[14px] font-bold text-[#303135]">Voucher</label>
+          <span className="text-[12px] text-[#71747d]">Ticket shapes peeking in from the top and bottom edge.</span>
+        </div>
+        <Switch
+          checked={vouchersOn}
+          onCheckedChange={(checked) => onChange({ polaroidVouchers: { ...formData.polaroidVouchers, top: { ...formData.polaroidVouchers?.top, enabled: checked }, bottom: { ...formData.polaroidVouchers?.bottom, enabled: checked } } })}
+          className="data-[state=checked]:bg-[#007BFF]"
+        />
+      </div>
+      {vouchersOn && (
+        <>
+        <ColorPicker
+          value={(formData.polaroidVouchers?.top?.color || formData.polaroidVouchers?.bottom?.color || DEFAULT_VOUCHER_COLOR)}
+          onChange={(c) => onChange({ polaroidVouchers: { ...formData.polaroidVouchers, top: { ...formData.polaroidVouchers?.top, color: c }, bottom: { ...formData.polaroidVouchers?.bottom, color: c } } })}
+          defaultValue={DEFAULT_VOUCHER_COLOR}
+          trigger={
+            <button type="button" className="flex items-center gap-2 w-full text-left bg-[#F8F9FD] p-2 rounded-lg border border-[#d8dce8] hover:border-[#b9bfcc]">
+              <div className="w-[16px] h-[16px] rounded-full border border-[#d8dce8] shrink-0 shadow-sm" style={{ backgroundColor: (formData.polaroidVouchers?.top?.color || formData.polaroidVouchers?.bottom?.color || DEFAULT_VOUCHER_COLOR) }} />
+              <span className="text-sm text-[#71747d] font-medium uppercase truncate">{(formData.polaroidVouchers?.top?.color || formData.polaroidVouchers?.bottom?.color || DEFAULT_VOUCHER_COLOR)}</span>
+            </button>
+          }
+        />
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => onChange({ polaroidVouchers: Object.fromEntries((['top', 'bottom'] as const).map((k) => {
+            const { x, y, rotate, scale, ...rest } = formData.polaroidVouchers?.[k] ?? {};
+            return [k, rest];
+          })) })}
+          disabled={(['top', 'bottom'] as const).every((k) => { const v = formData.polaroidVouchers?.[k]; const d = voucherDefaults(formData, k); return (v?.x ?? d.x) === d.x && (v?.y ?? d.y) === d.y && (v?.rotate ?? d.rotate) === d.rotate && (v?.scale ?? d.scale) === d.scale; })}
+          className="flex items-center gap-[4px] text-[13px] font-semibold text-[#007BFF] hover:underline disabled:text-[#9EA0A5] disabled:no-underline"
+        >
+          <RotateCw size={12} /> Reset slider to default
+        </button>
+      </div>
+      {voucherCard('top')}
+      {voucherCard('bottom')}
+        </>
+      )}
+    </div>
   );
 }

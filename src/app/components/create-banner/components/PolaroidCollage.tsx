@@ -507,3 +507,38 @@ export function PolaroidCollage({ formData, keyVisualUrl, onFormChange, handlesO
     </div>
   );
 }
+
+/**
+ * Voucher decorations on their own (no collage): same shape, spots and slider defaults as the polaroid templates, sized
+ * in % of the banner so it works in any container. Used by the TTD Gradient template.
+ */
+export function VoucherDecorations({ formData }: { formData: Pick<BannerFormData, 'bannerRatio' | 'polaroidVouchers'> }) {
+  return (
+    <>
+      {(['top', 'bottom'] as const).map((pos) => {
+        const v = formData.polaroidVouchers?.[pos];
+        if (!v?.enabled) return null;
+        const spot = VOUCHER_SPOTS[ratioKey(formData.bannerRatio)][pos];
+        const d = voucherDefaults(formData, pos);
+        return (
+          <svg
+            key={pos}
+            viewBox={`0 0 ${VOUCHER_VB.w} ${VOUCHER_VB.h}`}
+            className="absolute pointer-events-none"
+            style={{
+              height: `${(spot.h * (v.scale ?? d.scale)) / 100}%`,
+              aspectRatio: `${VOUCHER_VB.w} / ${VOUCHER_VB.h}`,
+              left: `${spot.x + (v.x ?? d.x)}%`,
+              top: `${spot.y + (v.y ?? d.y)}%`,
+              transform: `translate(-50%, -50%) rotate(${spot.rot + (v.rotate ?? d.rotate)}deg)${spot.flipY ? ' scaleY(-1)' : ''}`,
+              transformOrigin: 'center',
+              overflow: 'visible',
+            }}
+          >
+            <path d={VOUCHER_PATH} fill={v.color || DEFAULT_VOUCHER_COLOR} />
+          </svg>
+        );
+      })}
+    </>
+  );
+}

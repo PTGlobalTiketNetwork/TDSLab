@@ -4,7 +4,7 @@ import { BannerFormData } from './types';
 import { BannerLegacy } from './BannerLegacy';
 import { BoundingBox } from './components/BoundingBox';
 import { ImageBox } from './components/ImageBox';
-import { PolaroidCollage, isPolaroidTemplate } from './components/PolaroidCollage';
+import { PolaroidCollage, VoucherDecorations, isPolaroidTemplate } from './components/PolaroidCollage';
 import { tagsToHtml, getDefaultDesktopContentScale, getDefaultDesktopCampaignAssetScale } from './utils/layoutUtils';
 import exampleImage from 'figma:asset/c593b610d3877a5faf067379a77363d554217a35.png';
 
@@ -142,6 +142,8 @@ export const BannerDesktop51 = forwardRef<HTMLDivElement, BannerDesktop51Props>(
             : <div className="absolute inset-0 pointer-events-none" style={{ background: overlayBg((formData.desktopOverlayOpacity ?? 100) / 100, formData.desktopGradientStop ?? 45, formData.desktopGradientEnd ?? 80) }} />}
           {formData.desktopOverlay2Enabled && formData.desktopOverlayMode !== 'solid' && <div className="absolute inset-0 pointer-events-none" style={{ background: overlayBg((formData.desktopOverlay2Opacity ?? 100) / 100, formData.desktopGradientStop2 ?? 80, formData.desktopGradientEnd2 ?? 100) }} />}
           </>)}
+          {/* Gradient template: floating voucher decorations, above the overlay, below the content */}
+          {formData.ttdTemplate === 'gradient' && <div className="absolute inset-0 z-[1] pointer-events-none"><VoucherDecorations formData={formData} /></div>}
 
           {/* Content — the 2:1 component, scaled */}
           <BoundingBox

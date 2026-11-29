@@ -16,7 +16,7 @@ import { Asset } from '../../types/asset';
 import { ImageInputSelector } from '../inputs/ImageInputSelector';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../ui/tabs';
 import { ColorPicker } from './ColorPicker';
-import { PolaroidVisualFields } from './components/PolaroidVisualFields';
+import { PolaroidVisualFields, VoucherFields } from './components/PolaroidVisualFields';
 import { isPolaroidTemplate } from './components/PolaroidCollage';
 import { AIGenerator } from '../inputs/AIGenerator';
 import { GradientEditor, DEFAULT_OVERLAY_GRADIENT_STOPS } from './components/GradientEditor';
@@ -1116,6 +1116,9 @@ export function FormStep3({ formData, onChange, deviceTab = 'mobile', onDeviceTa
           </div>
           );
       })()}
+
+      {/* Voucher decorations (Gradient template): below Gradient Overlay, matching their layer order in the preview */}
+      {formData.ttdTemplate === 'gradient' && <VoucherFields formData={formData} onChange={onChange} />}
 
       {/* 3. Logos Section */}
       <div className="flex flex-col gap-[20px] w-full">
