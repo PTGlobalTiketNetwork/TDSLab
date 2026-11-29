@@ -321,7 +321,11 @@ export function ComparisonViewer({
                 className="w-full h-full flex items-center justify-center"
             >
                 {formData ? (
-                    <div className="shadow-lg relative">
+                    <div
+                        className="shadow-lg relative"
+                        // The 5:1 / 4:1 desktop banner scales itself to its container's width, so give the shrink-wrapped box a real width
+                        style={formData.bannerRatio === 'Desktop (5:1)' || formData.bannerRatio === 'Desktop (4:1)' ? { width: 1000 } : undefined}
+                    >
                          {/* We pass scale 1 because we handle zoom via CSS transform */}
                          <BannerFixed 
                             formData={formData}
