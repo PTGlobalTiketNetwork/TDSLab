@@ -470,17 +470,17 @@ export function ComparisonViewer({
                         
                         {/* Changes Detected Banner - centered at the top of the panel (side padding keeps it clear of the Current Version chip) */}
                         {highlightChanges && hasDifferences && (
-                            <div className="absolute top-4 inset-x-0 z-10 flex justify-center px-[150px] pointer-events-none">
-                                <div className="bg-[#FFF4E6] border border-[#FFE0B2] px-3 py-1.5 rounded-2xl shadow-md flex items-center gap-2">
+                            <div className="absolute top-4 inset-x-0 z-10 flex justify-center px-[140px] pointer-events-none">
+                                <div className="bg-[#FFF4E6] border border-[#FFE0B2] px-3 py-1.5 rounded-full shadow-md flex items-center gap-2 max-w-full">
                                     <div className="flex items-center gap-2 shrink-0">
                                         <div className="w-1.5 h-1.5 rounded-full bg-[#FF9800] animate-pulse" />
                                         <span className="text-xs leading-none font-semibold text-[#E65100]">Changes:</span>
                                     </div>
-                                    <div className="flex flex-wrap justify-center gap-1.5">
+                                    <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                                         {changedAreas.map((area) => (
                                             <span
                                                 key={area}
-                                                className="inline-flex items-center justify-center px-2 h-5 bg-[#FFE0B2] text-[#E65100] text-[10px] leading-none font-medium text-center rounded-full whitespace-nowrap"
+                                                className="inline-flex shrink-0 items-center justify-center px-2 h-5 bg-[#FFE0B2] text-[#E65100] text-[10px] leading-none font-medium text-center rounded-full whitespace-nowrap"
                                             >
                                                 {area}
                                             </span>
