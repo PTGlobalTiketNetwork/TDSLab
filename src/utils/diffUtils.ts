@@ -76,7 +76,12 @@ export function calculateDiff(
 
   // 3. BACKGROUND DIFF
   // Check: background, keyVisualUrl, keyVisualScale, keyVisualPosition, gradientOpacity
+  // Also covers the TTD-only visual settings (polaroid photos / background / voucher, template, overlay layers, desktop key visual)
+  const BG_KEY = /^(polaroid|ttdTemplate$|overlay|desktopOverlay|desktopGradient|overlayGradient|desktopKeyVisual)/;
+  const bgKeys = new Set([...Object.keys(versionA), ...Object.keys(versionB)].filter((k) => BG_KEY.test(k)));
+  const ttdVisualDiff = [...bgKeys].some((k) => isDifferent((versionA as any)[k], (versionB as any)[k]));
   const backgroundDiff = !!(
+    ttdVisualDiff ||
     isDifferent(versionA.background, versionB.background) ||
     isDifferent(versionA.keyVisualUrl, versionB.keyVisualUrl) ||
     isDifferent(versionA.keyVisualScale, versionB.keyVisualScale) ||
@@ -151,6 +156,9 @@ export function calculateDiff(
     isDifferent(versionA.bannerStyle, versionB.bannerStyle) ||
     isDifferent(versionA.headlineType, versionB.headlineType) ||
     isDifferent(versionA.discountAmountType, versionB.discountAmountType) ||
+    isDifferent(versionA.desktopContentScale, versionB.desktopContentScale) ||
+    isDifferent(versionA.desktopContentOffsetX, versionB.desktopContentOffsetX) ||
+    isDifferent(versionA.desktopContentOffsetY, versionB.desktopContentOffsetY) ||
     isDifferent(versionA.elementPositions, versionB.elementPositions) ||
     isDifferent(versionA.savedElementPositions, versionB.savedElementPositions)
   );

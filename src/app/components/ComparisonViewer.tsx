@@ -13,6 +13,38 @@ import { TiketTabs } from './ui/TiketTabs';
 import { calculateDiff, hasAnyDifferences, getChangedAreas } from '../../utils/diffUtils';
 import type { DiffHighlights } from '../../utils/diffUtils';
 
+// DLP Assets / TTD Promo Asset keep their real banners nested inside form_data (a synthetic wrapper BannerFixed can't render).
+// Each nested banner is one "sub-banner" of the package; the comparison shows one at a time, picked with the pills in the header.
+type SubItem = { id: string; label: string };
+const subFormOf = (fd: any, id: string): any => {
+    if (!fd) return undefined;
+    if (fd.bannerCategory === 'TTD Promo Asset') return fd.ttd?.[id];
+    if (fd.bannerCategory === 'DLP Assets') {
+        if (id === 'header-mobile') return fd.dlp?.header?.mobileForm;
+        if (id === 'header-desktop') return fd.dlp?.header?.desktopForm;
+        return fd.dlp?.entryPoints?.[id];
+    }
+    return undefined;
+};
+const SUB_ITEMS: Record<string, SubItem[]> = {
+    'TTD Promo Asset': [
+        { id: 'banner2x1', label: '2:1' }, { id: 'banner3x1', label: '3:1' }, { id: 'banner5x1', label: '5:1' },
+    ],
+    'DLP Assets': [
+        { id: 'header-mobile', label: 'Header Mobile' }, { id: 'header-desktop', label: 'Header Desktop' },
+        { id: 'ep-mobile-2x1', label: 'Entry 2:1' }, { id: 'ep-mobile-3x4', label: 'Entry 3:4' }, { id: 'ep-desktop', label: 'Entry 5:1' },
+    ],
+};
+/** Sub-banners that exist in the current or the compared version (empty for ordinary banners). */
+const subItemsOf = (...fds: any[]): SubItem[] => {
+    const cat = fds.find((f) => f && SUB_ITEMS[f.bannerCategory])?.bannerCategory;
+    return cat ? SUB_ITEMS[cat].filter((it) => fds.some((f) => subFormOf(f, it.id))) : [];
+};
+const previewFormOf = (fd: any, sub: string): any => {
+    if (!fd || !SUB_ITEMS[fd.bannerCategory]) return fd;
+    return subFormOf(fd, sub); // undefined = this version doesn't have that sub-banner
+};
+
 interface ComparisonViewerProps {
     isOpen: boolean;
     onClose: () => void;
@@ -55,6 +87,9 @@ export function ComparisonViewer({
     
     // Language state (NEW)
     const [activeLanguage, setActiveLanguage] = useState<'en' | 'id'>('en');
+    const [subPick, setSubPick] = useState<string | null>(null);
+    const subItems = subItemsOf((currentBanner as any)?.form_data || (currentBanner as any)?.formData, historyItem?.form_data);
+    const activeSub = subItems.find((it) => it.id === subPick)?.id ?? subItems[0]?.id ?? '';
     
     // Highlight Changes Toggle
     const [highlightChanges, setHighlightChanges] = useState(false);
@@ -180,19 +215,19 @@ export function ComparisonViewer({
     // Metadata comparison - MUST be before early return to follow Rules of Hooks
     const metadataComparison = useMemo(() => {
         if (!historyItem || !currentBanner) return null;
-        const currentFormData = (currentBanner as any).form_data || (currentBanner as any).formData;
-        const historyFormData = historyItem.form_data;
+        const currentFormData = previewFormOf((currentBanner as any).form_data || (currentBanner as any).formData, activeSub);
+        const historyFormData = previewFormOf(historyItem.form_data, activeSub);
         if (!currentFormData || !historyFormData) return null;
         return compareMetadata(currentFormData, historyFormData);
-    }, [currentBanner, historyItem]);
+    }, [currentBanner, historyItem, activeSub]);
 
     const visualIdentical = useMemo(() => {
         if (!historyItem || !currentBanner) return true;
-        const currentFormData = (currentBanner as any).form_data || (currentBanner as any).formData;
-        const historyFormData = historyItem.form_data;
+        const currentFormData = previewFormOf((currentBanner as any).form_data || (currentBanner as any).formData, activeSub);
+        const historyFormData = previewFormOf(historyItem.form_data, activeSub);
         if (!currentFormData || !historyFormData) return true;
         return areVisualsIdentical(currentFormData, historyFormData);
-    }, [currentBanner, historyItem]);
+    }, [currentBanner, historyItem, activeSub]);
 
     const changesSummary = useMemo(() => {
         if (!metadataComparison) return null;
@@ -225,8 +260,8 @@ export function ComparisonViewer({
             entryPointSubtextDiff: false,
         };
         
-        const currentFormData = (currentBanner as any).form_data || (currentBanner as any).formData;
-        const historyFormData = historyItem.form_data;
+        const currentFormData = previewFormOf((currentBanner as any).form_data || (currentBanner as any).formData, activeSub);
+        const historyFormData = previewFormOf(historyItem.form_data, activeSub);
         
         if (!currentFormData || !historyFormData) return {
             headlineDiff: false,
@@ -253,11 +288,25 @@ export function ComparisonViewer({
         };
         
         return calculateDiff(currentFormData, historyFormData, activeLanguage);
-    }, [currentBanner, historyItem, activeLanguage]);
+    }, [currentBanner, historyItem, activeLanguage, activeSub]);
 
     const hasDifferences = useMemo(() => {
         return hasAnyDifferences(diffHighlights);
     }, [diffHighlights]);
+
+    // Which sub-banners (TTD / DLP) differ from the compared version, so the pills can flag them
+    const changedSubs = useMemo(() => {
+        const out = new Set<string>();
+        if (!historyItem || !currentBanner) return out;
+        const cur = (currentBanner as any).form_data || (currentBanner as any).formData;
+        for (const it of subItems) {
+            const a = subFormOf(cur, it.id);
+            const b = subFormOf(historyItem.form_data, it.id);
+            if (!a || !b) { if (a || b) out.add(it.id); continue; }
+            if (hasAnyDifferences(calculateDiff(a, b, activeLanguage))) out.add(it.id);
+        }
+        return out;
+    }, [currentBanner, historyItem, activeLanguage, subItems]);
 
     const changedAreas = useMemo(() => {
         return getChangedAreas(diffHighlights);
@@ -265,9 +314,9 @@ export function ComparisonViewer({
 
     // Helper to render banner content
     const renderBanner = (data: any, isCurrent: boolean, currentScale: number, currentPan: {x: number, y: number}, ref: React.RefObject<HTMLDivElement>) => {
-        const formData = isCurrent 
+        const formData = previewFormOf(isCurrent 
             ? ((currentBanner as any).form_data || (currentBanner as any).formData) 
-            : data?.form_data;
+            : data?.form_data, activeSub);
         
         const imageUrl = isCurrent ? currentBanner.imageUrl : null;
         
@@ -286,7 +335,11 @@ export function ComparisonViewer({
                 className="w-full h-full flex items-center justify-center"
             >
                 {formData ? (
-                    <div className="shadow-lg relative">
+                    <div
+                        className="shadow-lg relative"
+                        // The 5:1 / 4:1 desktop banner scales itself to its container's width, so give the shrink-wrapped box a real width
+                        style={formData.bannerRatio === 'Desktop (5:1)' || formData.bannerRatio === 'Desktop (4:1)' ? { width: 1000 } : undefined}
+                    >
                          {/* We pass scale 1 because we handle zoom via CSS transform */}
                          <BannerFixed 
                             formData={formData}
@@ -338,8 +391,8 @@ export function ComparisonViewer({
                         <DialogTitle className="text-lg font-bold text-[#303135]">Version Comparison</DialogTitle>
                         
                         {/* Highlight Changes Toggle */}
-                        {hasDifferences && (
-                          <div className="flex items-center gap-2 bg-[#f8f9fd] px-3 py-1.5 rounded-lg border border-[#d8dce8] ml-4">
+                        {(hasDifferences || subItems.length > 1) && (
+                          <div className={`flex items-center gap-2 bg-[#f8f9fd] px-3 py-1.5 rounded-lg border border-[#d8dce8] ml-4 ${hasDifferences ? '' : 'opacity-50'}`} title={hasDifferences ? undefined : 'No changes in this banner. Check the other sizes marked with a dot.'}>
                             <label htmlFor="highlight-toggle-viewer" className="text-xs font-medium text-[#303135] cursor-pointer select-none">
                               Highlight Changes
                             </label>
@@ -347,6 +400,7 @@ export function ComparisonViewer({
                               id="highlight-toggle-viewer"
                               role="switch"
                               aria-checked={highlightChanges}
+                              disabled={!hasDifferences}
                               onClick={() => setHighlightChanges(!highlightChanges)}
                               className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-[#007BFF] focus:ring-offset-1 ${
                                 highlightChanges ? 'bg-[#007BFF]' : 'bg-[#d8dce8]'
@@ -380,6 +434,24 @@ export function ComparisonViewer({
                     </button>
                 </div>
 
+                {/* Sub-banner picker (TTD / DLP packages hold several banners): own row so it never collides with the centered language tabs */}
+                {subItems.length > 1 && (
+                    <div className="h-12 px-6 bg-white border-b border-[#e8eaee] flex items-center shrink-0 z-10">
+                        <div className="flex items-center gap-1 bg-[#f8f9fd] p-1 rounded-lg border border-[#d8dce8]">
+                            {subItems.map((it) => (
+                                <button
+                                    key={it.id}
+                                    onClick={() => setSubPick(it.id)}
+                                    className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${it.id === activeSub ? 'bg-white text-[#007BFF] shadow-sm' : 'text-[#71747d] hover:text-[#303135]'}`}
+                                >
+                                    {it.label}
+                                    {changedSubs.has(it.id) && <span className="ml-1.5 inline-block w-1.5 h-1.5 rounded-full bg-[#FF9800] align-middle" title="Changed" />}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
+
                 {/* Main Content */}
                 <div 
                     className="flex-1 flex overflow-hidden relative select-none"
@@ -394,28 +466,30 @@ export function ComparisonViewer({
                             <span className="px-3 py-1.5 bg-blue-600 text-white text-xs font-bold rounded-full shadow-md">
                                 Current Version
                             </span>
-                            
-                            {/* Changes Detected Banner - Next to Current Version Chip */}
-                            {highlightChanges && hasDifferences && (
-                                <div className="bg-[#FFF4E6] border border-[#FFE0B2] px-3 py-1.5 rounded-full shadow-md flex items-center gap-2">
-                                    <div className="flex items-center gap-2">
+                        </div>
+                        
+                        {/* Changes Detected Banner - centered at the top of the panel (side padding keeps it clear of the Current Version chip) */}
+                        {highlightChanges && hasDifferences && (
+                            <div className="absolute top-4 inset-x-0 z-10 flex justify-center px-[140px] pointer-events-none">
+                                <div className="bg-[#FFF4E6] border border-[#FFE0B2] px-3 py-1.5 rounded-full shadow-md flex items-center gap-2 max-w-full">
+                                    <div className="flex items-center gap-2 shrink-0">
                                         <div className="w-1.5 h-1.5 rounded-full bg-[#FF9800] animate-pulse" />
-                                        <span className="text-xs font-semibold text-[#E65100]">Changes:</span>
+                                        <span className="text-xs leading-none font-semibold text-[#E65100]">Changes:</span>
                                     </div>
-                                    <div className="flex gap-1.5">
+                                    <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                                         {changedAreas.map((area) => (
                                             <span
                                                 key={area}
-                                                className="px-2 py-0.5 bg-[#FFE0B2] text-[#E65100] text-[10px] font-medium rounded-full"
+                                                className="inline-flex shrink-0 items-center justify-center px-2 h-5 bg-[#FFE0B2] text-[#E65100] text-[10px] leading-none font-medium text-center rounded-full whitespace-nowrap"
                                             >
                                                 {area}
                                             </span>
                                         ))}
                                     </div>
                                 </div>
-                            )}
-                        </div>
-                        
+                            </div>
+                        )}
+
                         <div 
                             className="flex-1 w-full h-full cursor-grab active:cursor-grabbing flex items-center justify-center p-8 overflow-hidden"
                             onWheel={(e) => handleZoom(e.deltaY < 0 ? 1 : -1, 'left')}
