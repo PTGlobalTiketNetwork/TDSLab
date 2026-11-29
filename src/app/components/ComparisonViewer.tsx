@@ -376,21 +376,6 @@ export function ComparisonViewer({
                     <div className="flex items-center gap-4">
                         <DialogTitle className="text-lg font-bold text-[#303135]">Version Comparison</DialogTitle>
                         
-                        {/* Sub-banner picker (TTD / DLP packages hold several banners) */}
-                        {subItems.length > 1 && (
-                            <div className="flex items-center gap-1 bg-[#f8f9fd] p-1 rounded-lg border border-[#d8dce8] ml-2">
-                                {subItems.map((it) => (
-                                    <button
-                                        key={it.id}
-                                        onClick={() => setSubPick(it.id)}
-                                        className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${it.id === activeSub ? 'bg-white text-[#007BFF] shadow-sm' : 'text-[#71747d] hover:text-[#303135]'}`}
-                                    >
-                                        {it.label}
-                                    </button>
-                                ))}
-                            </div>
-                        )}
-
                         {/* Highlight Changes Toggle */}
                         {hasDifferences && (
                           <div className="flex items-center gap-2 bg-[#f8f9fd] px-3 py-1.5 rounded-lg border border-[#d8dce8] ml-4">
@@ -433,6 +418,23 @@ export function ComparisonViewer({
                         <X size={20} />
                     </button>
                 </div>
+
+                {/* Sub-banner picker (TTD / DLP packages hold several banners): own row so it never collides with the centered language tabs */}
+                {subItems.length > 1 && (
+                    <div className="h-12 px-6 bg-white border-b border-[#e8eaee] flex items-center shrink-0 z-10">
+                        <div className="flex items-center gap-1 bg-[#f8f9fd] p-1 rounded-lg border border-[#d8dce8]">
+                            {subItems.map((it) => (
+                                <button
+                                    key={it.id}
+                                    onClick={() => setSubPick(it.id)}
+                                    className={`px-3 py-1 rounded-md text-xs font-semibold transition-colors ${it.id === activeSub ? 'bg-white text-[#007BFF] shadow-sm' : 'text-[#71747d] hover:text-[#303135]'}`}
+                                >
+                                    {it.label}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
 
                 {/* Main Content */}
                 <div 
