@@ -409,7 +409,7 @@ function AppContent() {
             title={activeSidebarItem === 'Drafts' ? 'Drafts' : (sidebarItemDisplayLabels[activeSidebarItem] || activeSidebarItem)}
             customTitle={headerCustomTitle}
             searchPlaceholder={isAssetMode ? "Search asset by name" : "Search banner by name"}
-            createButtonText={isAssetMode ? "Add Asset" : "Create New Banner"}
+            createButtonText={isAssetMode ? "Add Asset" : (["DLP Assets", "TTD Promo Asset"].includes(activeSidebarItem) ? "Create New Project" : "Create New Banner")}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             onCreateNew={handleCreateNew}

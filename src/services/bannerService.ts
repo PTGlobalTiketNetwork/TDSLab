@@ -216,15 +216,22 @@ export const BannerService = {
   async updateBanner(id: string, banner: Partial<CreateBannerDTO>): Promise<any> {
     // Fetch current to increment version
     let currentVersion = 0;
+    let currentCreatedAt: string | undefined;
     try {
         const current = await this.getBanner(id);
-        if (current) currentVersion = current.version || 1;
+        if (current) {
+          currentVersion = current.version || 1;
+          currentCreatedAt = (current as any).createdAt || (current as any).created_at;
+        }
     } catch (e) {
         console.warn("Could not fetch current version", e);
     }
 
     const payload = {
         ...banner,
+        // The server fills a missing createdAt with "now", which would make every re-saved project count as created today
+        // (Analytics counts by createdAt). Keep the original creation time.
+        ...(!(banner as any).createdAt && currentCreatedAt ? { createdAt: currentCreatedAt } : {}),
         ...withCreationTime(banner),
         version: (banner.version || currentVersion) + 1,
         updated_at: new Date().toISOString()

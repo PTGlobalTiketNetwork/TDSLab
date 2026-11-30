@@ -349,3 +349,15 @@ export function buildTtdZipParams(ttd: NonNullable<BannerFormData['ttd']>, proje
       : {}),
   };
 }
+
+
+/** One downloadable banner of a DLP / To Do set, for the "Individual" download list. */
+export interface SetBannerItem { label: string; name: string; formData: BannerFormData }
+/** Banners of a DLP Assets / TTD Promo Asset record with readable labels (e.g. "Header · Mobile", "Banner 2x1"). */
+export function listSetBanners(formData: BannerFormData | undefined, projectName: string): SetBannerItem[] {
+  const specs = formData?.dlp ? buildDlpZipManifest(formData.dlp) : formData?.ttd ? buildTtdZipManifest(formData.ttd) : [];
+  return specs.map((sp) => {
+    const label = sp.folder.replace(/^\d+\s+/, '').replace(/\/\d*\s*/g, ' · ');
+    return { label, name: `${projectName} - ${label}`, formData: sp.formData };
+  });
+}

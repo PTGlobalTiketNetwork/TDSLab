@@ -1118,7 +1118,7 @@ export function FormStep3({ formData, onChange, deviceTab = 'mobile', onDeviceTa
       })()}
 
       {/* Voucher decorations (Gradient template): below Gradient Overlay, matching their layer order in the preview */}
-      {formData.ttdTemplate === 'gradient' && <VoucherFields formData={formData} onChange={onChange} />}
+      {formData.ttdTemplate === 'gradient' && !isDesktopStandalone && <VoucherFields formData={formData} onChange={onChange} />}
 
       {/* 3. Logos Section */}
       <div className="flex flex-col gap-[20px] w-full">
@@ -1139,6 +1139,8 @@ export function FormStep3({ formData, onChange, deviceTab = 'mobile', onDeviceTa
         )}
 
         {isDesktopStandalone && desktopCard}
+        {/* Desktop 5:1 standalone: the overlay lives inside desktopCard, so the voucher card goes right below it */}
+        {isDesktopStandalone && formData.ttdTemplate === 'gradient' && <VoucherFields formData={formData} onChange={onChange} />}
 
         {/* Campaign Logo */}
         {!isProductEntryPoint && (

@@ -3,6 +3,7 @@ import { Banner } from '../../types/banner';
 import { ImageWithFallback } from './figma/ImageWithFallback';
 import { BannerFormData } from './create-banner/types';
 import { ScaledBannerPreview } from './ScaledBannerPreview';
+import { listSetBanners } from '../utils/bannerCapture';
 import type { MouseEvent } from 'react';
 
 interface BannerRowProps {
@@ -15,7 +16,11 @@ interface BannerRowProps {
 
 export function BannerRow({ banner, index, isSelected, onClick, showCategoryBadge }: BannerRowProps) {
   const formData = (banner as any).form_data as BannerFormData | undefined;
-  const hasSourcePreview = Boolean(formData?.keyVisualUrl);
+  // DLP / TTD sets: the record itself is not a banner (the legacy renderer would show "Legacy Preview Disabled"),
+  // so render the set's first banner with the current renderer
+  const isBannerSet = Boolean(formData?.dlp || formData?.ttd) || ['DLP Assets', 'TTD Promo Asset'].includes(getBannerCategory(banner));
+  const previewForm = isBannerSet ? listSetBanners(formData, banner.name || '')[0]?.formData : formData;
+  const hasSourcePreview = Boolean(previewForm?.keyVisualUrl);
 
   const handleClick = (e: MouseEvent) => {
     e.stopPropagation();
@@ -26,7 +31,7 @@ export function BannerRow({ banner, index, isSelected, onClick, showCategoryBadg
   
   // Prefer the source visual for every banner with saved form data. This prevents
   // an outdated exported image_url_en from winning over the actual selected background.
-  const rawThumbnail = formData?.keyVisualUrl || banner.thumbnail || banner.imageUrl || null;
+  const rawThumbnail = previewForm?.keyVisualUrl || banner.thumbnail || banner.imageUrl || null;
   const thumbnailUrl = rawThumbnail
     ? `${rawThumbnail}${rawThumbnail.includes('?') ? '&' : '?'}t=${cacheBuster}`
     : undefined;
@@ -71,9 +76,9 @@ export function BannerRow({ banner, index, isSelected, onClick, showCategoryBadg
 
       {/* Thumbnail */}
       <div className="w-[96px] h-[48px] rounded-[4px] overflow-hidden bg-[#f8f9fd] shrink-0 relative pointer-events-none">
-        {hasSourcePreview && formData ? (
+        {hasSourcePreview && previewForm ? (
           <ScaledBannerPreview
-            formData={formData}
+            formData={previewForm}
             previewUrl={thumbnailUrl || null}
             className="h-full w-full"
             fit="cover"

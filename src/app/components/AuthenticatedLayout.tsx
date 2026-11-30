@@ -97,7 +97,7 @@ export const AuthenticatedLayout = ({
       <Header
         title={isAssetMode ? activeSidebarItem : (activeSidebarItem === 'Drafts' ? 'Drafts' : activeSidebarItem)}
         searchPlaceholder={isAssetMode ? "Search asset by name" : "Search banner by name"}
-        createButtonText={isAssetMode ? "Add Asset" : "Create New Banner"}
+        createButtonText={isAssetMode ? "Add Asset" : (["DLP Assets", "TTD Promo Asset"].includes(activeSidebarItem) ? "Create New Project" : "Create New Banner")}
         searchQuery={searchQuery}
         onSearchChange={handleSearchChange}
         onCreateNew={handleCreateNew}

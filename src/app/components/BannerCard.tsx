@@ -1,5 +1,6 @@
 import { CategoryBadge, getBannerCategory } from './CategoryBadge';
 import { Banner } from '../../types/banner';
+import { listSetBanners } from '../utils/bannerCapture';
 import { ImageWithFallback } from './figma/ImageWithFallback';
 import exampleImage from 'figma:asset/c593b610d3877a5faf067379a77363d554217a35.png';
 import { BannerFormData } from './create-banner/types';
@@ -23,7 +24,11 @@ export function BannerCard({ banner, isSelected, onClick, activeEditors, classNa
   // Published records also retain form_data. Use its key visual whenever it exists:
   // exported image_url_en can be a stale, generic red/pink render from an older renderer.
   const formData = (banner as any).form_data as BannerFormData | undefined;
-  const hasSourcePreview = Boolean(formData?.keyVisualUrl);
+  // DLP Assets / TTD Promo Asset are sets of banners: the record itself is not a banner (the legacy renderer would show
+  // "Legacy Preview Disabled"), so their card renders the set's first banner with the current renderer instead.
+  const isBannerSet = Boolean(formData?.dlp || formData?.ttd) || ['DLP Assets', 'TTD Promo Asset'].includes(getBannerCategory(banner));
+  const previewForm = isBannerSet ? listSetBanners(formData, banner.name || '')[0]?.formData : formData;
+  const hasSourcePreview = Boolean(previewForm?.keyVisualUrl);
 
   const handleClick = (e: MouseEvent) => {
     e.stopPropagation();
@@ -38,7 +43,7 @@ export function BannerCard({ banner, isSelected, onClick, activeEditors, classNa
     return `${url}${separator}t=${cacheBuster}`;
   };
 
-  const rawUrl = formData?.keyVisualUrl || banner.imageUrl || banner.thumbnail || null;
+  const rawUrl = previewForm?.keyVisualUrl || banner.imageUrl || banner.thumbnail || null;
   const cacheBuster = (banner as any).updatedAt
     ? new Date((banner as any).updatedAt).getTime()
     : banner.id;
@@ -146,10 +151,10 @@ export function BannerCard({ banner, isSelected, onClick, activeEditors, classNa
             </div>
         )}
 
-        {hasSourcePreview && formData ? (
+        {hasSourcePreview && previewForm ? (
           <div className="flex h-full w-full items-center justify-center">
             <ScaledBannerPreview
-              formData={formData}
+              formData={previewForm}
               previewUrl={previewUrl}
               className="h-full w-full rounded-[8px]"
               fit="contain"

@@ -375,16 +375,19 @@ export function LivePreview({ formData, onChange, currentStep, onControlsChange,
         </div>
       )}
       {!compact && (
-        <div className="flex justify-end gap-2">
+        <div className="flex items-center justify-between gap-2">
+          {/* Left: edits (resets the content / key visual / logo positions and scales). Right: view only (zoom, full size). */}
           <button
             type="button"
             onClick={resetLayout}
-            className="p-2 rounded-md bg-[#f2f4f8] text-[#303135] hover:bg-[#e6e9f0] transition-colors"
-            title="Reset to default (position and scale of the content, key visual and logos)"
-            aria-label="Reset to default"
+            className="flex items-center gap-[6px] px-[12px] py-2 rounded-md bg-[#f2f4f8] text-[#303135] text-[13px] font-bold hover:bg-[#e6e9f0] transition-colors"
+            title="Reset edit to default (position and scale of the content, key visual and logos)"
+            aria-label="Reset edit"
           >
             <RotateCcw size={16} />
+            Reset Edit
           </button>
+          <div className="flex items-center gap-2">
           {canStack && (
             <>
               <button
@@ -420,6 +423,7 @@ export function LivePreview({ formData, onChange, currentStep, onControlsChange,
               <Maximize2 size={16} />
             </button>
           )}
+          </div>
         </div>
       )}
       <div ref={wrapRef} className={`w-full ${compact || embedded ? '' : 'overflow-x-auto overflow-y-hidden'} ${compact && isPortraitRatio ? 'max-w-[75%] mx-auto' : ''} ${showMobile ? '' : 'hidden'}`}>

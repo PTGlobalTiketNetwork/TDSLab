@@ -1,5 +1,7 @@
 import { useStickyBar, STICKY_SHADOW } from '@/hooks/useStickyBar';
 import { useEffect, useRef, useState } from 'react';
+import { useUserTouched } from '@/hooks/useUserTouched';
+import { useOriginalBanner } from '@/hooks/useOriginalBanner';
 import { useAutoSaveDraft, AutoSaveIndicator } from '@/hooks/useAutoSaveDraft';
 import { AlertTriangle, ArrowLeftRight, ArrowRight, Download, Edit3, Eraser, Image as ImageIcon, Info, Loader2, Maximize2, RotateCw, Save, Trash2 } from 'lucide-react';
 import { Header } from '../Header';
@@ -185,7 +187,7 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
   const itemForm = (id: BannerItemId): BannerFormData => ({ ...itemForms[id], bannerRatio: ITEM_RATIO[id], ttdTemplate: template });
   const itemChange = (id: BannerItemId, updates: Partial<BannerFormData>) => setItemForms((p) => ({ ...p, [id]: { ...p[id], bannerRatio: ITEM_RATIO[id], ...updates } }));
 
-  // "Apply to…": push one banner's content (headline, discount, labels, logos, key visual) down to any other picked banner(s).
+  // "Copy to…": push one banner's content (headline, discount, labels, logos, key visual) down to any other picked banner(s).
   // Layout stays as it is in each target: key visual scale/position, content scale/position, overlay and logo positions are per banner.
   const copyUpdates = (from: BannerItemId, to: BannerItemId): Partial<BannerFormData> => {
     const src = itemForm(from);
@@ -239,6 +241,10 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
         })(),
         ...overlayUpdates,
       })),
+      // Fit: the copied key visual starts fitted to the target banner (default zoom / position)
+      ...(isDesktopItem(to)
+        ? { desktopKeyVisualScale: undefined, desktopKeyVisualPosition: undefined }
+        : { keyVisualScale: undefined, keyVisualPosition: undefined }),
       keyVisualFile: src.keyVisualFile, // File object: shared, not cloned
     };
   };
@@ -318,6 +324,12 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
     !!itemForms.banner2x1.keyVisualFile || !!itemForms.banner3x1.keyVisualFile || !!itemForms.banner5x1.keyVisualFile ||
     itemFormsKey(itemForms) !== baseline.forms ||
     verticalIconUrl !== baseline.iconUrl;
+  // Opening a saved project without touching anything is not an edit: absorb state normalised on open into the baseline
+  const userTouched = useUserTouched(!!editingId);
+  useEffect(() => {
+    if (!editingId || userTouched.current || !hasUnsavedChanges || Object.values(itemForms).some((f) => !!f.keyVisualFile)) return;
+    setBaseline({ forms: itemFormsKey(itemForms), iconUrl: verticalIconUrl });
+  }, [editingId, hasUnsavedChanges, itemForms, verticalIconUrl]);
   // Stepper's back chevron: previous step while mid-flow, exit (with unsaved-changes confirm) only from the first step.
   // Summary step downloads — same as DLP Assets: one ZIP with every picked item, or one banner's EN + ID.
   const [zipScaleOpen, setZipScaleOpen] = useState(false);
@@ -464,17 +476,20 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
   };
 
   // Auto-save to Drafts: same requirements as the manual Save Draft (project name, name not taken)
+  const original = useOriginalBanner(editingId);
   const autoSave = useAutoSaveDraft({
-    enabled: !isSaving && !isSavingDraft && !!projectName.trim() && nameState.status !== 'invalid' && nameState.status !== 'checking',
+    enabled: original.canAutoSave && !isSaving && !isSavingDraft && !!projectName.trim() && nameState.status !== 'invalid' && nameState.status !== 'checking',
     isDirty: hasUnsavedChanges,
     changeKey: { itemForms, picked, template, verticalIconUrl, verticalIconTheme, iconScale, iconOffsetX, iconOffsetY, nameSuffix },
     save: () => saveProject('draft', { silent: true }),
   });
   // Discard: a new project that only exists as an auto-saved draft is deleted again
-  const discard = () => {
+  // Existing project: "Discard Changes" goes back to the state it was opened in (a published one was never overwritten)
+  const discard = async () => {
     autoSave.stop();
     const id = autoSavedNewId || (!editingId && draftExistsRef.current ? draftIdRef.current : undefined);
     if (id) BannerService.deleteBanner(id).catch((err) => console.error('Failed to delete auto-saved draft:', err));
+    if (editingId) { await autoSave.waitForIdle(); await original.restore(); }
     onBack();
   };
 
@@ -774,7 +789,7 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
                         className="flex items-center gap-2 px-[16px] py-[6px] rounded-[8px] text-[14px] font-bold border border-[#007bff] text-[#007bff] bg-white hover:bg-[#f2f8ff] transition-colors"
                       >
                         <ArrowLeftRight size={14} />
-                        Apply to…
+                        Copy to…
                       </button>
                     )}
                     <button
@@ -924,10 +939,10 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
         initialName={iconUploadInitialName}
         onUploaded={handleIconUploaded}
       />
-      {/* Apply to…: push one banner's content down to other picked banners */}
+      {/* Copy to…: push one banner's content down to other picked banners */}
       <Dialog open={!!applyDialog} onOpenChange={(o) => { if (!o) setApplyDialog(null); }}>
         <DialogContent className="w-[min(1100px,96vw)] max-w-none sm:max-w-none max-h-[92vh] overflow-auto p-[24px]">
-          <DialogTitle className="text-[18px] font-bold text-[#303135]">{applyDialog ? `Apply ${ITEM_TITLE[applyDialog.from]} to other banners` : ''}</DialogTitle>
+          <DialogTitle className="text-[18px] font-bold text-[#303135]">{applyDialog ? `Copy ${ITEM_TITLE[applyDialog.from]} to other banners` : ''}</DialogTitle>
           {applyDialog && (() => {
             const targetsAll = (['banner2x1', 'banner3x1', 'banner5x1'] as const).filter((o) => o !== applyDialog.from && picked[o]);
             const toggleTarget = (t: BannerItemId) => {
@@ -940,7 +955,7 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
             return (
               <div className="flex flex-col gap-[20px]">
                 <div className="flex flex-col gap-[8px]">
-                  <span className="text-[13px] text-[#71747d]">Apply to</span>
+                  <span className="text-[13px] text-[#71747d]">Copy to</span>
                   <div className="flex flex-wrap gap-[8px]">
                     {targetsAll.map((t) => {
                       const on = applyDialog.targets.includes(t);
@@ -975,14 +990,14 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
                     {applyDialog.targets.length ? (
                       <LivePreview formData={newForm} onChange={() => {}} currentStep={3} activeTab="en" deviceTab="all" compact />
                     ) : (
-                      <div className="flex items-center justify-center h-[200px] text-center text-[13px] text-[#71747d] bg-[#f8f9fd] rounded-[8px] border border-dashed border-[#d8dce8] px-[16px]">Pick at least one banner to apply to</div>
+                      <div className="flex items-center justify-center h-[200px] text-center text-[13px] text-[#71747d] bg-[#f8f9fd] rounded-[8px] border border-dashed border-[#d8dce8] px-[16px]">Pick at least one banner to copy to</div>
                     )}
                   </div>
                 </div>
-                <p className="text-[12px] text-[#71747d]">Overwrites the content (headline, discount, labels, logos, key visual) of the selected banners. Their layout, positions and scale stay as they are.</p>
+                <p className="text-[12px] text-[#71747d]">Overwrites the content (headline, discount, labels, logos, key visual) of the selected banners. The key visual is fitted to each banner; their other layout, positions and scale stay as they are.</p>
                 <div className="flex justify-end gap-[8px]">
                   <button type="button" onClick={() => setApplyDialog(null)} className="px-[16px] py-[8px] rounded-[8px] text-[14px] font-bold text-[#303135] hover:bg-[#f8f9fd]">Cancel</button>
-                  <button type="button" onClick={applyToTargets} disabled={!applyDialog.targets.length} className="px-[16px] py-[8px] rounded-[8px] text-[14px] font-bold bg-[#007BFF] text-white hover:bg-[#0064D2] disabled:opacity-40 disabled:cursor-not-allowed">Apply to {applyDialog.targets.length || ''} banner{applyDialog.targets.length === 1 ? '' : 's'}</button>
+                  <button type="button" onClick={applyToTargets} disabled={!applyDialog.targets.length} className="px-[16px] py-[8px] rounded-[8px] text-[14px] font-bold bg-[#007BFF] text-white hover:bg-[#0064D2] disabled:opacity-40 disabled:cursor-not-allowed">Copy to {applyDialog.targets.length || ''} banner{applyDialog.targets.length === 1 ? '' : 's'}</button>
                 </div>
               </div>
             );
@@ -1000,7 +1015,7 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
           </div>
         </div>
         <div className="flex flex-col gap-[8px] items-start">
-          <TiketBreadcrumb items={[{ label: 'Banners' }, { label: 'TTD Promo Asset', onClick: () => onBack() }, { label: editingId ? 'Edit Banner' : 'Create New Banner' }]} />
+          <TiketBreadcrumb items={[{ label: 'Banners' }, { label: 'TTD Promo Asset', onClick: () => onBack() }, { label: editingId ? 'Edit Project' : 'Create New Project' }]} />
           <TiketStepper steps={steps} currentStep={index + 1} maxStepReached={maxIndex + 1} onStepClick={(id) => goTo(id - 1)} onBack={stepperBack} />
         </div>
         <div className={current === 'edit' ? 'w-full' : 'bg-white rounded-[12px] shadow-[0px_2px_8px_0px_rgba(48,49,53,0.16)] w-full p-[24px] min-h-[400px]'}>
@@ -1066,7 +1081,9 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
             </div>
             <div className="p-[24px]">
               <p className="text-[16px] text-[#71747d] leading-relaxed">
-                The banner you created will be lost if you leave this page. Choose the action you want to take:
+                {editingId
+                  ? 'Your changes to this project will be lost if you leave this page. Choose the action you want to take:'
+                  : 'The project you created will be lost if you leave this page. Choose the action you want to take:'}
               </p>
             </div>
             <div className="flex flex-col gap-2 p-[24px] pt-0">
@@ -1106,7 +1123,7 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
                 style={{ backgroundColor: '#FFDFDF', borderColor: '#FFDFDF' }}
               >
                 <Trash2 size={16} />
-                Discard Banner
+                {editingId ? 'Discard Changes' : 'Discard Project'}
               </button>
             </div>
           </div>
