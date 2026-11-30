@@ -1,5 +1,7 @@
 import { useStickyBar, STICKY_SHADOW } from '@/hooks/useStickyBar';
 import { useAutoSaveDraft, AutoSaveIndicator } from '@/hooks/useAutoSaveDraft';
+import { useUserTouched } from '@/hooks/useUserTouched';
+import { useOriginalBanner } from '@/hooks/useOriginalBanner';
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { AlertTriangle, Lock, Unlock, RotateCcw } from 'lucide-react';
@@ -358,6 +360,13 @@ export function CreateBanner({
     
     return currentString !== initialBannerState;
   }, [formData, initialBannerState]);
+  // Opening a saved project without touching anything is not an edit: if it only differs from the loaded snapshot because
+  // the state got normalised on open (defaults, migrations), absorb that into the baseline so it never becomes a draft.
+  const userTouched = useUserTouched(!!editingId);
+  useEffect(() => {
+    if (!editingId || userTouched.current || !hasChanges || formData.keyVisualFile || formData.manualBackgroundFile) return;
+    setInitialBannerState(JSON.stringify({ ...formData, keyVisualFile: undefined, manualBackgroundFile: undefined }));
+  }, [editingId, hasChanges, formData]);
 
   // Force Lock on Step 3
   useEffect(() => {
@@ -974,15 +983,18 @@ export function CreateBanner({
   };
 
   // Discard: a new banner that only exists as an auto-saved draft is deleted again
-  const discardAutoSavedDraft = () => {
+  // An existing project goes back to the state it was opened in (a published one was never overwritten by auto-save)
+  const original = useOriginalBanner(editingId);
+  const discardAutoSavedDraft = async () => {
       autoSaveRef.current?.stop();
       const id = autoSavedNewId || (!editingId && draftExistsRef.current ? draftIdRef.current : undefined);
       if (id) BannerService.deleteBanner(id).catch(err => console.error('Failed to delete auto-saved draft:', err));
+      if (editingId) { await autoSaveRef.current?.waitForIdle(); await original.restore(); }
   };
 
   // Auto-save to Drafts (same requirements as the manual Save as Draft button)
   const autoSave = useAutoSaveDraft({
-      enabled: !isDone && !isSavingDraft && !!formData.bannerName?.trim() && !!formData.verticalCategory && nameValidation.status !== 'invalid',
+      enabled: original.canAutoSave && !isDone && !isSavingDraft && !!formData.bannerName?.trim() && !!formData.verticalCategory && nameValidation.status !== 'invalid',
       isDirty: hasChanges,
       changeKey: formData,
       save: () => persistDraft({ silent: true }),
@@ -1400,8 +1412,8 @@ export function CreateBanner({
             <div className="p-[24px]">
               <p className="text-[16px] text-[#71747d] leading-relaxed">
                 {logoutPending 
-                   ? "The banner you created will be lost if you log out. Choose the action you want to take:"
-                   : "The banner you created will be lost if you leave this page. Choose the action you want to take:"
+                   ? (editingId ? "Your changes to this banner will be lost if you log out. Choose the action you want to take:" : "The banner you created will be lost if you log out. Choose the action you want to take:")
+                   : (editingId ? "Your changes to this banner will be lost if you leave this page. Choose the action you want to take:" : "The banner you created will be lost if you leave this page. Choose the action you want to take:")
                 }
               </p>
             </div>
@@ -1441,8 +1453,8 @@ export function CreateBanner({
                </div>
                <button
                 type="button"
-                onClick={() => {
-                   discardAutoSavedDraft();
+                onClick={async () => {
+                   await discardAutoSavedDraft();
                    if (logoutPending) performLogout();
                    else onBack();
                 }}
@@ -1450,7 +1462,7 @@ export function CreateBanner({
                 style={{ backgroundColor: '#FFDFDF', borderColor: '#FFDFDF' }}
               >
                 <Trash2 size={16} />
-                Discard Banner
+                {editingId ? 'Discard Changes' : 'Discard Banner'}
               </button>
             </div>
           </div>
@@ -1478,8 +1490,8 @@ export function CreateBanner({
             setShowNavigationBlocker(false);
             setPendingNavigation(null);
           }}
-          onDiscard={() => {
-            discardAutoSavedDraft();
+          onDiscard={async () => {
+            await discardAutoSavedDraft();
             setHasUnsavedChanges(false);
             setShowNavigationBlocker(false);
             if (pendingNavigation) {

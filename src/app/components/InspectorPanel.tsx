@@ -20,7 +20,7 @@ import { migrateSavedFormData } from './create-banner/components/PolaroidCollage
 import { handoffStore } from '../../utils/indexedDB';
 import { fontEmbedCSS, getBase64FontCSS } from '../utils/fontCss';
 import {
-  captureBannerElement, DESKTOP_MAX_EXPORT_WIDTH, DESKTOP_EXPORT_CAP_NOTE, isDesktopBannerRatio, cappedPixelRatio, dlpZipBaseName,
+  captureBannerElement, listSetBanners, DESKTOP_MAX_EXPORT_WIDTH, DESKTOP_EXPORT_CAP_NOTE, isDesktopBannerRatio, cappedPixelRatio, dlpZipBaseName,
   ensureDataUrlForCapture,
   waitForRenderStable,
   buildDlpZipManifest,
@@ -98,6 +98,9 @@ export function InspectorPanel({
 }: InspectorPanelProps) {
   const { isWhitelisted } = useAccess();
   const [downloadingItem, setDownloadingItem] = useState<string | null>(null);
+  // DLP / To Do sets: one ZIP with everything, or one banner in EN or ID
+  const [setDownloadMode, setSetDownloadMode] = useState<'zip' | 'individual'>('zip');
+  const [setIndividualScale, setSetIndividualScale] = useState(2);
   const [isDuplicating, setIsDuplicating] = useState(false);
   const [isDuplicateSuccess, setIsDuplicateSuccess] = useState(false);
   const [isResizing, setIsResizing] = useState(false);
@@ -591,6 +594,16 @@ export function InspectorPanel({
         scaleFactor,
         banners,
       });
+    } finally {
+      setDownloadingItem(null);
+    }
+  };
+
+  // Individual: one banner of the set, one language per click (same renderer path as a normal banner download)
+  const handleDownloadSetBanner = async (item: { name: string; formData: BannerFormData }, key: string, lang: 'en' | 'id') => {
+    setDownloadingItem(key);
+    try {
+      await dlpZipRenderer.current?.downloadBanner({ name: item.name, form_data: item.formData } as any, setIndividualScale, lang);
     } finally {
       setDownloadingItem(null);
     }
@@ -1447,14 +1460,32 @@ export function InspectorPanel({
                   {(isDlpAssets && formData.dlp) || (isTtdAsset && formData.ttd) ? (
                     /* DLP Assets: one ZIP with every sub-banner's EN + ID — no separate EN/ID menus. */
                     <div className="flex flex-col gap-3">
-                      <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Download ZIP (EN + ID)</span>
+                      <span className="text-xs font-bold text-gray-500 uppercase tracking-wider">Download (EN + ID)</span>
+                      <div className="grid grid-cols-2 gap-1 p-1 bg-gray-100 rounded-[8px]" role="radiogroup" aria-label="Download format">
+                        {([['zip', 'ZIP'], ['individual', 'Individual banner']] as const).map(([mode, label]) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            role="radio"
+                            aria-checked={setDownloadMode === mode}
+                            onClick={() => setSetDownloadMode(mode)}
+                            className={`px-2 py-1.5 text-[13px] font-semibold rounded-[6px] transition-colors ${setDownloadMode === mode ? 'bg-white text-[#007BFF] shadow-sm' : 'text-gray-600 hover:text-gray-800'}`}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                      <span className="text-[11px] text-gray-500 -mt-1">
+                        {setDownloadMode === 'zip' ? 'All banners in one ZIP file.' : 'Pick a size, then EN or ID of one banner (one file per click).'}
+                      </span>
+                      {setDownloadMode === 'zip' ? (
                       <div className="grid grid-cols-4 gap-2">
                         {[1, 1.5, 2, 3].map(factor => (
                           <button
                             key={`zip-${factor}`}
                             onClick={() => (isTtdAsset ? handleDownloadTtdZip(formData.ttd!, factor) : handleDownloadDlpZip(formData.dlp!, factor))}
                             disabled={!!downloadingItem}
-                            className={`px-2 py-2 text-sm font-semibold text-gray-700 bg-gray-100 rounded-[6px] hover:bg-gray-200 transition-colors border border-transparent hover:border-gray-300 disabled:cursor-not-allowed flex items-center justify-center min-w-[40px] ${downloadingItem && downloadingItem !== `zip-${factor}` ? 'opacity-50' : ''}`}
+                            className="px-2 py-2 text-sm font-semibold text-gray-700 bg-gray-100 rounded-[6px] hover:bg-gray-200 transition-colors border border-transparent hover:border-gray-300 disabled:cursor-not-allowed flex items-center justify-center"
                           >
                             {downloadingItem === `zip-${factor}` ? (
                               <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
@@ -1464,6 +1495,40 @@ export function InspectorPanel({
                           </button>
                         ))}
                       </div>
+                      ) : (
+                      <div className="flex flex-col gap-2">
+                        <div className="grid grid-cols-4 gap-2">
+                          {[1, 1.5, 2, 3].map(factor => (
+                            <button
+                              key={`ind-scale-${factor}`}
+                              type="button"
+                              onClick={() => setSetIndividualScale(factor)}
+                              className={`px-2 py-1.5 text-sm font-semibold rounded-[6px] border transition-colors ${setIndividualScale === factor ? 'bg-[#e7f2ff] text-[#007BFF] border-[#007BFF]' : 'bg-gray-100 text-gray-700 border-transparent hover:bg-gray-200'}`}
+                            >
+                              {factor}x
+                            </button>
+                          ))}
+                        </div>
+                        {listSetBanners(formData, selectedBanner.name || 'Banner').map((item) => (
+                          <div key={item.label} className="flex items-center justify-between gap-2 px-3 py-2 bg-gray-100 rounded-[6px]">
+                            <span className="text-sm font-semibold text-gray-700">{item.label}</span>
+                            <div className="flex gap-1">
+                              {(['en', 'id'] as const).map((lang) => (
+                                <button
+                                  key={lang}
+                                  type="button"
+                                  onClick={() => handleDownloadSetBanner(item, `ind-${item.label}-${lang}`, lang)}
+                                  disabled={!!downloadingItem}
+                                  className="min-w-[44px] px-2 py-1 text-[12px] font-bold text-[#007BFF] bg-white rounded-[6px] border border-[#d8dce8] hover:bg-[#f2f8ff] transition-colors disabled:cursor-not-allowed flex items-center justify-center"
+                                >
+                                  {downloadingItem === `ind-${item.label}-${lang}` ? <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-500" /> : lang.toUpperCase()}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      )}
                       <p className="text-[11px] text-gray-500">{DESKTOP_EXPORT_CAP_NOTE} (scale is capped)</p>
                     </div>
                   ) : (

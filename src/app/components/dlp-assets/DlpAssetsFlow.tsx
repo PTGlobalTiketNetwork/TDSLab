@@ -1,5 +1,7 @@
 import { useStickyBar, STICKY_SHADOW } from '@/hooks/useStickyBar';
 import { useEffect, useRef, useState } from 'react';
+import { useUserTouched } from '@/hooks/useUserTouched';
+import { useOriginalBanner } from '@/hooks/useOriginalBanner';
 import { useAutoSaveDraft, AutoSaveIndicator } from '@/hooks/useAutoSaveDraft';
 import { ArrowRight, ArrowLeftRight, Copy, Eye, EyeOff, Maximize2, AlertTriangle, Edit3, Trash2, Info, Save } from 'lucide-react';
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
@@ -176,6 +178,10 @@ export function DlpAssetsFlow({ userName, userId, userAvatar, onBack, initialDat
         })(),
         ...overlayUpdates,
       })),
+      // Fit: the copied key visual starts fitted to the target banner (default zoom / position, like To Do), not at the target's old framing
+      ...(isDesktopId(to)
+        ? { desktopKeyVisualScale: undefined, desktopKeyVisualPosition: undefined }
+        : { keyVisualScale: undefined, keyVisualPosition: undefined }),
       keyVisualFile: src.keyVisualFile, // File object: shared, not cloned
     };
   };
@@ -187,7 +193,7 @@ export function DlpAssetsFlow({ userName, userId, userAvatar, onBack, initialDat
     epChange(copyDialog.to, copyUpdates(copyDialog.from, copyDialog.to));
     setCopyDialog(null);
   };
-  // "Apply to…": push a header's content down to other banners (the other header and / or entry points)
+  // "Copy to…": push a header's content down to other banners (the other header and / or entry points)
   const [applyDialog, setApplyDialog] = useState<{ from: string; targets: string[]; preview: string } | null>(null);
   const applyToTargets = () => {
     if (!applyDialog) return;
@@ -222,7 +228,28 @@ export function DlpAssetsFlow({ userName, userId, userAvatar, onBack, initialDat
   // Header mobile follows the 1:1 / 3:4 pick from step 1
   const epRatio = (id: string): BannerFormData['bannerRatio'] => id === 'hdr-mobile' ? (mobileRatio === '1:1' ? 'Square (1:1)' : 'Portrait (3:4)') : EP_RATIO[id];
   const epForm = (id: string): BannerFormData => ({ ...(epForms[id] ?? newEntryForm(epRatio(id))), bannerRatio: epRatio(id), ...(id === 'hdr-mobile' ? { dlpRole: 'header-mobile' as const } : id === 'hdr-desktop-4x1' ? { dlpRole: 'header-desktop' as const } : {}) });
-  const epChange = (id: string, updates: Partial<BannerFormData>) => setEpForms((p) => ({ ...p, [id]: { ...(p[id] ?? newEntryForm(epRatio(id))), bannerRatio: epRatio(id), ...updates } }));
+  // Unit 1 and Unit 2 share their colours in DLP: editing one (text colour or icon background) changes both.
+  // Unset text colour keeps following the overlay (one shade darker), same as To Do.
+  const syncUnitColors = (prev: BannerFormData, next: BannerFormData): BannerFormData => {
+    if (!next.content || next.content === prev.content) return next;
+    const content = { ...next.content } as BannerFormData['content'];
+    for (const lang of ['en', 'id'] as const) {
+      const p = prev.content?.[lang]; const n = content[lang];
+      if (!p || !n) continue;
+      const merged = { ...n };
+      for (const [a, b] of [['unitColor', 'secondUnitColor'], ['unitIconColor', 'secondUnitIconColor']] as const) {
+        const aChanged = n[a] !== p[a], bChanged = n[b] !== p[b];
+        if (aChanged && !bChanged) merged[b] = n[a]; // edited Unit 1 -> Unit 2 follows
+        else if (bChanged && !aChanged) merged[a] = n[b]; // edited Unit 2 -> Unit 1 follows (both changed = e.g. a Copy to: keep the source as is)
+      }
+      content[lang] = merged;
+    }
+    return { ...next, content };
+  };
+  const epChange = (id: string, updates: Partial<BannerFormData>) => setEpForms((p) => {
+    const prev = p[id] ?? newEntryForm(epRatio(id));
+    return { ...p, [id]: syncUnitColors(prev, { ...prev, bannerRatio: epRatio(id), ...updates }) };
+  });
 
   const steps: TiketStepItem[] = keys.map((k, i) => ({ id: i + 1, label: STEP_LABEL[k] }));
   const current = keys[Math.min(index, keys.length - 1)];
@@ -234,6 +261,12 @@ export function DlpAssetsFlow({ userName, userId, userAvatar, onBack, initialDat
   const [epFormsBaseline, setEpFormsBaseline] = useState(() => stripFiles(epForms));
   const hasRealChanges = Object.values(epForms).some((f) => !!f.keyVisualFile) || stripFiles(epForms) !== epFormsBaseline;
   const isLast = index >= keys.length - 1;
+  // Opening a saved project without touching anything is not an edit: absorb state normalised on open into the baseline
+  const userTouched = useUserTouched(!!editingId);
+  useEffect(() => {
+    if (!editingId || userTouched.current || !hasRealChanges || Object.values(epForms).some((f) => !!f.keyVisualFile)) return;
+    setEpFormsBaseline(stripFiles(epForms));
+  }, [editingId, hasRealChanges, epForms]);
 
   // Saves the whole project as one DLP Assets record. Key visuals are uploaded first, the thumbnail is the first entry point banner.
   // silent = auto-save: no navigation, no toasts (errors are thrown to the auto-save hook)
@@ -341,17 +374,20 @@ export function DlpAssetsFlow({ userName, userId, userAvatar, onBack, initialDat
   };
 
   // Auto-save to Drafts: same requirements as the manual Save Draft (vertical + project name, name not taken)
+  const original = useOriginalBanner(editingId);
   const autoSave = useAutoSaveDraft({
-    enabled: !isSaving && !isSavingDraft && !!vertical && !!projectName.trim() && nameState.status !== 'invalid' && nameState.status !== 'checking',
+    enabled: original.canAutoSave && !isSaving && !isSavingDraft && !!vertical && !!projectName.trim() && nameState.status !== 'invalid' && nameState.status !== 'checking',
     isDirty: hasRealChanges,
     changeKey: { epForms, picked, mobileRatio, vertical, nameSuffix },
     save: () => saveProject('draft', { silent: true }),
   });
   // Discard: a new project that only exists as an auto-saved draft is deleted again
-  const discard = () => {
+  // Existing project: "Discard Changes" goes back to the state it was opened in (a published one was never overwritten)
+  const discard = async () => {
     autoSave.stop();
     const id = autoSavedNewId || (!editingId && draftExistsRef.current ? draftIdRef.current : undefined);
     if (id) BannerService.deleteBanner(id).catch((err) => console.error('Failed to delete auto-saved draft:', err));
+    if (editingId) { await autoSave.waitForIdle(); await original.restore(); }
     onBack();
   };
 
@@ -584,9 +620,9 @@ export function DlpAssetsFlow({ userName, userId, userAvatar, onBack, initialDat
           'hdr-mobile': { title: mobileRatio, note: 'Mobile · DLP Header' },
         };
         // Entry points can only copy FROM a header ("Copy from header" in the editor tabs).
-        // A header is the root: it only pushes its content DOWN to other banners ("Apply to…", next to Edit in the card header).
+        // A header is the root: it only pushes its content DOWN to other banners ("Copy to…", next to Edit in the card header).
         const copyButton = (id: OptionId) => {
-          if (id.startsWith('hdr-')) return null; // headers are the root: no "Copy content from" (they use "Apply to…" instead)
+          if (id.startsWith('hdr-')) return null; // headers are the root: no "Copy content from" (they use "Copy to…" instead)
           const pullSource = id === 'ep-desktop' ? 'hdr-desktop-4x1' : 'hdr-mobile';
           const btn = 'flex items-center gap-2 px-3 py-1.5 rounded-md text-sm font-bold transition-colors';
           return (
@@ -628,7 +664,7 @@ export function DlpAssetsFlow({ userName, userId, userAvatar, onBack, initialDat
                       className="flex items-center gap-2 px-[16px] py-[6px] rounded-[8px] text-[14px] font-bold border border-[#007bff] text-[#007bff] bg-white hover:bg-[#f2f8ff] transition-colors"
                     >
                       <ArrowLeftRight size={14} />
-                      Apply to…
+                      Copy to…
                     </button>
                   )}
                   {/* Edit opens the editor, Save closes it (changes are kept in the project and written when the project is saved) */}
@@ -845,10 +881,10 @@ export function DlpAssetsFlow({ userName, userId, userAvatar, onBack, initialDat
           })()}
         </DialogContent>
       </Dialog>
-      {/* Apply to… (push): send a header's content down to the other banners */}
+      {/* Copy to… (push): send a header's content down to the other banners */}
       <Dialog open={!!applyDialog} onOpenChange={(o) => { if (!o) setApplyDialog(null); }}>
         <DialogContent className="w-[min(1100px,96vw)] max-w-none sm:max-w-none max-h-[92vh] overflow-auto p-[24px]">
-          <DialogTitle className="text-[18px] font-bold text-[#303135]">{applyDialog ? `Apply ${editorTitle(applyDialog.from)} to other banners` : ''}</DialogTitle>
+          <DialogTitle className="text-[18px] font-bold text-[#303135]">{applyDialog ? `Copy ${editorTitle(applyDialog.from)} to other banners` : ''}</DialogTitle>
           {applyDialog && (() => {
             const targetsAll = (['hdr-mobile', 'hdr-desktop-4x1', 'ep-mobile-2x1', 'ep-mobile-3x4', 'ep-desktop'] as const).filter((o) => o !== applyDialog.from && (o.startsWith('hdr') || picked[o]));
             const toggleTarget = (t: string) => {
@@ -861,7 +897,7 @@ export function DlpAssetsFlow({ userName, userId, userAvatar, onBack, initialDat
             return (
               <div className="flex flex-col gap-[20px]">
                 <div className="flex flex-col gap-[8px]">
-                  <span className="text-[13px] text-[#71747d]">Apply to</span>
+                  <span className="text-[13px] text-[#71747d]">Copy to</span>
                   <div className="flex flex-wrap gap-[8px]">
                     {targetsAll.map((t) => {
                       const on = applyDialog.targets.includes(t);
@@ -896,14 +932,14 @@ export function DlpAssetsFlow({ userName, userId, userAvatar, onBack, initialDat
                     {applyDialog.targets.length ? (
                       <LivePreview formData={newForm} onChange={() => {}} currentStep={3} activeTab="en" deviceTab="all" compact />
                     ) : (
-                      <div className="flex items-center justify-center h-[200px] text-center text-[13px] text-[#71747d] bg-[#f8f9fd] rounded-[8px] border border-dashed border-[#d8dce8] px-[16px]">Pick at least one banner to apply to</div>
+                      <div className="flex items-center justify-center h-[200px] text-center text-[13px] text-[#71747d] bg-[#f8f9fd] rounded-[8px] border border-dashed border-[#d8dce8] px-[16px]">Pick at least one banner to copy to</div>
                     )}
                   </div>
                 </div>
-                <p className="text-[12px] text-[#71747d]">Overwrites the content (headline, discount, labels, T&C) and visuals (key visual, logos) of the selected banners. Their layout, positions and scale stay as they are.</p>
+                <p className="text-[12px] text-[#71747d]">Overwrites the content (headline, discount, labels, T&C) and visuals (key visual, logos) of the selected banners. The key visual is fitted to each banner; their other layout, positions and scale stay as they are.</p>
                 <div className="flex justify-end gap-[8px]">
                   <button type="button" onClick={() => setApplyDialog(null)} className="px-[16px] py-[8px] rounded-[8px] text-[14px] font-bold text-[#303135] hover:bg-[#f8f9fd]">Cancel</button>
-                  <button type="button" onClick={applyToTargets} disabled={!applyDialog.targets.length} className="px-[16px] py-[8px] rounded-[8px] text-[14px] font-bold bg-[#007BFF] text-white hover:bg-[#0064D2] disabled:opacity-40 disabled:cursor-not-allowed">Apply to {applyDialog.targets.length || ''} banner{applyDialog.targets.length === 1 ? '' : 's'}</button>
+                  <button type="button" onClick={applyToTargets} disabled={!applyDialog.targets.length} className="px-[16px] py-[8px] rounded-[8px] text-[14px] font-bold bg-[#007BFF] text-white hover:bg-[#0064D2] disabled:opacity-40 disabled:cursor-not-allowed">Copy to {applyDialog.targets.length || ''} banner{applyDialog.targets.length === 1 ? '' : 's'}</button>
                 </div>
               </div>
             );
@@ -921,7 +957,7 @@ export function DlpAssetsFlow({ userName, userId, userAvatar, onBack, initialDat
           </div>
         </div>
         <div className="flex flex-col gap-[8px] items-start">
-          <TiketBreadcrumb items={[{ label: 'Banners' }, { label: 'DLP Assets', onClick: () => onBack() }, { label: editingId ? 'Edit Banner' : 'Create New Banner' }]} />
+          <TiketBreadcrumb items={[{ label: 'Banners' }, { label: 'DLP Assets', onClick: () => onBack() }, { label: editingId ? 'Edit Project' : 'Create New Project' }]} />
           <TiketStepper steps={steps} currentStep={index + 1} maxStepReached={maxIndex + 1} onStepClick={(id) => goTo(id - 1)} onBack={stepperBack} />
         </div>
         <div className={current === 'entry' || current === 'header' ? 'w-full' : 'bg-white rounded-[12px] shadow-[0px_2px_8px_0px_rgba(48,49,53,0.16)] w-full p-[24px] min-h-[400px]'}>
@@ -999,7 +1035,9 @@ export function DlpAssetsFlow({ userName, userId, userAvatar, onBack, initialDat
             {/* Content */}
             <div className="p-[24px]">
               <p className="text-[16px] text-[#71747d] leading-relaxed">
-                The banner you created will be lost if you leave this page. Choose the action you want to take:
+                {editingId
+                  ? 'Your changes to this project will be lost if you leave this page. Choose the action you want to take:'
+                  : 'The project you created will be lost if you leave this page. Choose the action you want to take:'}
               </p>
             </div>
 
@@ -1045,7 +1083,7 @@ export function DlpAssetsFlow({ userName, userId, userAvatar, onBack, initialDat
                 style={{ backgroundColor: '#FFDFDF', borderColor: '#FFDFDF' }}
               >
                 <Trash2 size={16} />
-                Discard Banner
+                {editingId ? 'Discard Changes' : 'Discard Project'}
               </button>
             </div>
           </div>

@@ -12,7 +12,8 @@ import { TiketSnackbar } from './ui/TiketSnackbar';
 import { Loader2 } from 'lucide-react';
 
 export interface OffscreenBannerRendererHandle {
-  downloadBanner: (banner: Banner, scaleFactor: number) => Promise<void>;
+  /** `lang` limits the download to one language (default: EN + ID) */
+  downloadBanner: (banner: Banner, scaleFactor: number, lang?: 'en' | 'id') => Promise<void>;
   /** Capture the current EN banner composition for handoff to another tool. */
   captureBannerForResize: (banner: Banner) => Promise<Blob>;
   /** DLP Assets: render every sub-banner's EN + ID and bundle them into one ZIP download. */
@@ -64,7 +65,7 @@ export const OffscreenBannerRenderer = forwardRef<OffscreenBannerRendererHandle>
     link.click();
   };
 
-  const downloadBanner = useCallback(async (banner: Banner, scaleFactor: number) => {
+  const downloadBanner = useCallback(async (banner: Banner, scaleFactor: number, lang?: 'en' | 'id') => {
     const formData = migrateSavedFormData(banner.form_data as BannerFormData | undefined);
 
     if (!formData) {
@@ -115,19 +116,19 @@ export const OffscreenBannerRenderer = forwardRef<OffscreenBannerRendererHandle>
       const base64FontCSS = await getBase64FontCSS();
 
       // 3. Capture EN (waits for image decode + validates output internally)
-      await captureElement(enRef, banner, 'en', scaleFactor, base64FontCSS);
+      if (!lang || lang === 'en') await captureElement(enRef, banner, 'en', scaleFactor, base64FontCSS);
 
       // Brief delay before second download
-      await new Promise((r) => setTimeout(r, 500));
+      if (!lang) await new Promise((r) => setTimeout(r, 500));
 
       // 4. Capture ID
-      await captureElement(idRef, banner, 'id', scaleFactor, base64FontCSS);
+      if (!lang || lang === 'id') await captureElement(idRef, banner, 'id', scaleFactor, base64FontCSS);
 
       toast.dismiss(loadingToast);
       toast.custom((t) => (
         <TiketSnackbar
           id={t}
-          message={`EN & ID versions downloaded${scaleLabel} (vector quality)`}
+          message={`${lang ? `${lang.toUpperCase()} version` : 'EN & ID versions'} downloaded${scaleLabel} (vector quality)`}
           variant="default"
         />
       ), { duration: 3000 });

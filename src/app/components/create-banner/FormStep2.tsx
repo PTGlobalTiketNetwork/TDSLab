@@ -1477,7 +1477,7 @@ export function FormStep2({ formData, onChange, activeTab, onTabChange, isTransl
                       <div className="flex flex-col gap-[8px]">
                           <div className="flex items-center gap-[8px]">
                               <label className="text-[14px] font-bold text-[#303135]">Unit</label>
-                              <ColorPicker value={currentContent.secondUnitColor} onChange={(v) => updateContent({ secondUnitColor: v })} defaultValue="#0064D2" />
+                              <ColorPicker value={currentContent.secondUnitColor} onChange={(v) => updateContent({ secondUnitColor: v })} defaultValue={(currentContent.secondUnitDisplayType ?? currentContent.unitDisplayType) === 'icon' ? unitBadgeAutoColor(formData) : '#FFFFFF'} />
                               
                               {/* Show Icon Color Picker if Icon mode is active OR if we are in Square mode (which defaults to Icon) */}
                               {(currentContent.secondUnitDisplayType === 'icon' || (isSquare && !isDlpSquare)) && (

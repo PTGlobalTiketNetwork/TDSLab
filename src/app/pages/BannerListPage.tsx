@@ -13,7 +13,7 @@ import { useAllBannersPresence } from '../../hooks/useAllBannersPresence';
 import { getUserDisplayName, getUserAvatarUrl } from '../utils/userDisplay';
 import { OffscreenBannerRenderer, OffscreenBannerRendererHandle } from '../components/OffscreenBannerRenderer';
 import { handoffStore } from '../../utils/indexedDB';
-import { buildDlpZipManifest, dlpZipBaseName, buildTtdZipParams } from '../utils/bannerCapture';
+import { buildDlpZipManifest, dlpZipBaseName, buildTtdZipParams, listSetBanners } from '../utils/bannerCapture';
 import { TiketTabs } from '../components/ui/TiketTabs';
 import { getBannerCategory } from '../components/CategoryBadge';
 import { needsMigration, SETTINGS_VERSION } from '../components/create-banner/settingsVersion';
@@ -627,7 +627,41 @@ export function BannerListPage({
     }
   };
 
+  // DLP Assets / TTD Promo Asset are sets of banners: ask whether to get one ZIP or a single banner (EN / ID)
+  const [downloadChoice, setDownloadChoice] = useState<{ banner: Banner; scaleFactor: number; listing?: boolean } | null>(null);
+  const runSetZip = async (banner: Banner, scaleFactor: number) => {
+    const renderer = offscreenRendererRef.current;
+    if (!renderer) {
+      toast.custom((id) => <TiketSnackbar id={id} message="Download system not ready. Please try again." variant="error" />);
+      return;
+    }
+    const fd = banner.form_data as any;
+    if (getBannerCategory(banner) === 'DLP Assets' && fd?.dlp) {
+      await renderer.downloadDlpZip({
+        projectName: banner.name || 'DLP Assets',
+        zipName: dlpZipBaseName(fd.verticalCategory === 'Hotel' ? 'Accom' : fd.verticalCategory, banner.name || ''),
+        scaleFactor,
+        banners: buildDlpZipManifest(fd.dlp),
+      });
+    } else if (fd?.ttd) {
+      await renderer.downloadDlpZip(buildTtdZipParams(fd.ttd, banner.name || 'TTD Promo Asset', scaleFactor));
+    }
+  };
+  // Individual: one banner of the set, one language per click (same renderer path as a normal banner download)
+  const runSetBanner = async (name: string, formData: any, scaleFactor: number, lang: 'en' | 'id') => {
+    if (!offscreenRendererRef.current) {
+      toast.custom((id) => <TiketSnackbar id={id} message="Download system not ready. Please try again." variant="error" />);
+      return;
+    }
+    await offscreenRendererRef.current.downloadBanner({ name, form_data: formData } as any, scaleFactor, lang);
+  };
+
   const handleDownload = async (banner: Banner, scaleFactor: number = 1) => {
+      const cat = getBannerCategory(banner);
+      if ((cat === 'DLP Assets' && banner.form_data?.dlp) || (cat === 'TTD Promo Asset' && banner.form_data?.ttd)) {
+        setDownloadChoice({ banner, scaleFactor });
+        return;
+      }
       // Use offscreen vector rendering for true high-quality downloads (same method as InspectorPanel)
       if (offscreenRendererRef.current) {
           await offscreenRendererRef.current.downloadBanner(banner, scaleFactor);
@@ -930,6 +964,57 @@ export function BannerListPage({
             />
           ) : undefined}
         />
+        <AlertDialog open={!!downloadChoice} onOpenChange={(o) => { if (!o) setDownloadChoice(null); }}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Download {downloadChoice?.banner.name}</AlertDialogTitle>
+              <AlertDialogDescription>
+                {downloadChoice?.listing
+                  ? 'Pick a banner and language (one file per click).'
+                  : 'This project has several banners (EN & ID each). Download everything as one ZIP, or pick a single banner?'}
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            {downloadChoice?.listing && (
+              <div className="flex flex-col gap-2">
+                {listSetBanners(downloadChoice.banner.form_data as any, downloadChoice.banner.name || 'Banner').map((item) => (
+                  <div key={item.label} className="flex items-center justify-between gap-2 px-3 py-2 bg-[#f2f4f8] rounded-[8px]">
+                    <span className="text-sm font-semibold text-[#303135]">{item.label}</span>
+                    <div className="flex gap-1">
+                      {(['en', 'id'] as const).map((lang) => (
+                        <button
+                          key={lang}
+                          type="button"
+                          className="min-w-[48px] px-2 py-1 text-[12px] font-bold text-[#007BFF] bg-white rounded-[6px] border border-[#d8dce8] hover:bg-[#f2f8ff] transition-colors"
+                          onClick={() => { const c = downloadChoice; setDownloadChoice(null); void runSetBanner(item.name, item.formData, c.scaleFactor, lang); }}
+                        >
+                          {lang.toUpperCase()}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              {!downloadChoice?.listing && (
+                <>
+                  <AlertDialogAction
+                    className="bg-white text-[#007BFF] border border-[#007BFF] hover:bg-[#f2f8ff]"
+                    onClick={(e) => { e.preventDefault(); setDownloadChoice((c) => (c ? { ...c, listing: true } : c)); }}
+                  >
+                    Individual banner
+                  </AlertDialogAction>
+                  <AlertDialogAction
+                    onClick={() => { const c = downloadChoice; setDownloadChoice(null); if (c) void runSetZip(c.banner, c.scaleFactor); }}
+                  >
+                    ZIP
+                  </AlertDialogAction>
+                </>
+              )}
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
         <AlertDialog open={!!renameTarget} onOpenChange={(o) => { if (!o && !isRenaming) setRenameTarget(null); }}>
           <AlertDialogContent>
             <AlertDialogHeader>

@@ -9,7 +9,7 @@ import { Slider } from '../../ui/slider';
 import { ImageInputSelector } from '../../inputs/ImageInputSelector';
 import { BannerService } from '../../../../services/bannerService';
 import { LinearGradientEditor } from './LinearGradientEditor';
-import { DEFAULT_CROP, DEFAULT_GROUP, DEFAULT_OVERLAY, OVERLAY_MAX_OPACITY, GROUP_Y_LIMIT, MAX_TILT, CropImg, cropToUi, uiToCrop, panCrop, frameAspect, groupGeometry, DEFAULT_POLAROID_BG, DEFAULT_POLAROID_GRADIENT, polaroidOrder, PHOTO_SCALE_MIN, PHOTO_SCALE_MAX, DEFAULT_VOUCHER_COLOR, voucherDefaults } from './PolaroidCollage';
+import { voucherXRange, DEFAULT_CROP, DEFAULT_GROUP, DEFAULT_OVERLAY, OVERLAY_MAX_OPACITY, GROUP_Y_LIMIT, MAX_TILT, CropImg, cropToUi, uiToCrop, panCrop, frameAspect, groupGeometry, DEFAULT_POLAROID_BG, DEFAULT_POLAROID_GRADIENT, polaroidOrder, PHOTO_SCALE_MIN, PHOTO_SCALE_MAX, DEFAULT_VOUCHER_COLOR, voucherDefaults } from './PolaroidCollage';
 
 interface Props {
   formData: BannerFormData;
@@ -414,6 +414,7 @@ export function VoucherFields({ formData, onChange }: Props) {
   const voucherCard = (pos: 'top' | 'bottom') => {
     const v = formData.polaroidVouchers?.[pos] ?? {};
     const d = voucherDefaults(formData, pos);
+    const xRange = voucherXRange(formData);
     return (
       <div key={pos} className="flex flex-col gap-[12px] rounded-[10px] border border-[#e9ebef] p-[12px] bg-white">
         <div className="flex items-center justify-between">
@@ -423,7 +424,7 @@ export function VoucherFields({ formData, onChange }: Props) {
         {v.enabled && (
           <>
             {slider('Scale', v.scale ?? d.scale, '%', 75, 120, d.scale, (scale) => setVoucher(pos, { scale }))}
-            {slider('Position X', v.x ?? d.x, '%', -5, 5, d.x, (x) => setVoucher(pos, { x }))}
+            {slider('Position X', v.x ?? d.x, '%', xRange[0], xRange[1], d.x, (x) => setVoucher(pos, { x }))}
             {slider('Position Y', v.y ?? d.y, '%', -5, 5, d.y, (y) => setVoucher(pos, { y }))}
             {slider('Rotation', v.rotate ?? d.rotate, '°', -15, 15, d.rotate, (rotate) => setVoucher(pos, { rotate }))}
           </>

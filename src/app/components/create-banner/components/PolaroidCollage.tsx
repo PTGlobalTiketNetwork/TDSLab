@@ -264,9 +264,11 @@ type VoucherAdjust = { scale: number; x: number; y: number; rotate: number };
 /** Slider starting values per ratio (what "reset" returns to), tuned on top of the Figma spots. */
 const VOUCHER_DEFAULTS: Record<'2:1' | '3:1' | '5:1', { top: VoucherAdjust; bottom: VoucherAdjust }> = {
   '2:1': { top: { scale: 100, x: 5, y: 1, rotate: 4 }, bottom: { scale: 75, x: 3, y: 5, rotate: 6 } },
-  '3:1': { top: { scale: 75, x: 0, y: 0, rotate: 0 }, bottom: { scale: 100, x: 5, y: 0, rotate: 0 } },
+  '3:1': { top: { scale: 75, x: 10, y: 0, rotate: 0 }, bottom: { scale: 100, x: 10, y: 0, rotate: 0 } },
   '5:1': { top: { scale: 104, x: 2, y: 4, rotate: 4 }, bottom: { scale: 105, x: -1, y: 1, rotate: 3 } },
 };
+/** Position X slider range per ratio: 3:1 reaches further to the right (-5..10), the others stay -5..5. */
+export const voucherXRange = (formData: Pick<BannerFormData, 'bannerRatio'>): [number, number] => (ratioKey(formData.bannerRatio) === '3:1' ? [-5, 10] : [-5, 5]);
 export const voucherDefaults = (formData: Pick<BannerFormData, 'bannerRatio'>, pos: 'top' | 'bottom') => VOUCHER_DEFAULTS[ratioKey(formData.bannerRatio)][pos];
 type VoucherSpot = { x: number; y: number; h: number; rot: number; flipY?: boolean };
 const VOUCHER_SPOTS: Record<'2:1' | '3:1' | '5:1', { top: VoucherSpot; bottom: VoucherSpot }> = {
