@@ -340,6 +340,8 @@ export function CreateBanner({
   const draftExistsRef = useRef<boolean>(!!editingId);
   // New banner that now exists only as an auto-saved draft (deleted again on Discard)
   const [autoSavedNewId, setAutoSavedNewId] = useState<string | undefined>(undefined);
+  // Auto-save moves the unsaved-changes baseline, so remember that a draft was written: leaving must still offer Discard
+  const [hasAutoSaved, setHasAutoSaved] = useState(false);
   const recordId = editingId || autoSavedNewId;
   const isDraft = initialStatus === 'draft' || !!autoSavedNewId;
 
@@ -389,8 +391,8 @@ export function CreateBanner({
   // Update navigation blocker context
   useEffect(() => {
     const isEssentialInfoFilled = formData.bannerName?.trim() && formData.verticalCategory;
-    setHasUnsavedChanges(hasChanges && isEssentialInfoFilled);
-  }, [hasChanges, formData.bannerName, formData.verticalCategory, setHasUnsavedChanges]);
+    setHasUnsavedChanges((hasChanges || hasAutoSaved) && isEssentialInfoFilled);
+  }, [hasChanges, hasAutoSaved, formData.bannerName, formData.verticalCategory, setHasUnsavedChanges]);
 
   // Handle pending navigation when dialog closes
   useEffect(() => {
@@ -583,7 +585,7 @@ export function CreateBanner({
       // If Banner Name or Vertical is missing, users can't save anyway, so just exit without confirmation
       const isEssentialInfoFilled = formData.bannerName?.trim() && formData.verticalCategory;
 
-      if (hasChanges && isEssentialInfoFilled) {
+      if ((hasChanges || hasAutoSaved) && isEssentialInfoFilled) {
           setIsExitModalOpen(true);
       } else {
           onBack();
@@ -869,7 +871,7 @@ export function CreateBanner({
   };
 
   const handleLogout = () => {
-     if (isDone || !hasChanges) {
+     if (isDone || !(hasChanges || hasAutoSaved)) {
          performLogout();
      } else {
          setLogoutPending(true);
@@ -934,6 +936,8 @@ export function CreateBanner({
         status: 'draft' as const,
         form_data: draftData,
         created_by: user.id,
+        // New record only: an edit by someone else must not take over the creator
+        ...(editingId ? {} : { creator_name: userName }),
         // Tag the save as ours so the conflict listener does not flag our own auto-saves
         last_edited_by_id: user.id,
         last_edited_by_name: userName,
@@ -951,6 +955,7 @@ export function CreateBanner({
            draftExistsRef.current = true;
            if (!editingId) setAutoSavedNewId(bannerId);
       }
+      if (silent) setHasAutoSaved(true);
       if (!silent) toast.custom((t) => <TiketSnackbar id={t} message={editingId ? "Draft updated successfully." : "Draft saved successfully."} />);
 
       if (silent) {

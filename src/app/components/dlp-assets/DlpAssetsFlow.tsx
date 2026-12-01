@@ -163,6 +163,7 @@ export function DlpAssetsFlow({ userName, userId, userAvatar, onBack, initialDat
         headlineFormatSynced: src.headlineFormatSynced,
         labelDiscountFormatSynced: src.labelDiscountFormatSynced,
         headlineType: src.headlineType,
+        nudgeOnTop: src.nudgeOnTop,
         discountEnabled: src.discountEnabled,
         showCampaignLogo: src.showCampaignLogo,
         campaignLogo: src.campaignLogo,

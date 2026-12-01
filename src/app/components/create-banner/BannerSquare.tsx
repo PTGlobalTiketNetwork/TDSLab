@@ -436,7 +436,7 @@ export const BannerSquare = forwardRef((props: BannerSquareProps, ref: Forwarded
 
     if (!content.hasSecondDiscount) {
       return (
-        <div className="flex items-center justify-center" style={{ gap: `${12 * cs}px`, marginTop: `${16 * cs}px` }}>
+        <div className={`flex items-center ${align === 'center' ? 'justify-center' : 'justify-start'}`} style={{ gap: `${12 * cs}px`, marginTop: `${16 * cs}px` }}>
           {hasPrefix && renderLeftColumnDlp(2 * cs, true)}
           {renderValue('first')}
         </div>
