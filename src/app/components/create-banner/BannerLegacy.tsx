@@ -391,12 +391,14 @@ export const BannerLegacy = forwardRef<HTMLDivElement, BannerLegacyProps>(({
                       const renderTopLabel = (which: 'first' | 'second', s: number) => renderLeftColumn(2 * s, true, which, true);
 
                       if (!content.hasSecondDiscount && formData.nudgeOnTop) {
-                        // Option: nudge centered above the number (same style as the two-benefit labels) — always
-                        // centered regardless of `align`, since this composition only reads correctly centered.
+                        // Option: nudge centered above the number (same style as the two-benefit labels).
+                        // The group itself follows `align` (flush left on landscape, like the headline).
                         return (
-                          <div className="flex flex-col items-center w-full" style={{ marginTop: `${16 * cs}px` }}>
-                            {hasPrefix && renderLeftColumn(2 * cs, true, 'first', true)}
-                            <div style={{ marginTop: `${22 * cs}px` }}>{renderValue('first')}</div>
+                          <div className={`flex w-full ${align === 'center' ? 'justify-center' : 'justify-start'}`} style={{ marginTop: `${16 * cs}px` }}>
+                            <div className="flex flex-col items-center">
+                              {hasPrefix && renderLeftColumn(2 * cs, true, 'first', true)}
+                              <div style={{ marginTop: `${22 * cs}px` }}>{renderValue('first')}</div>
+                            </div>
                           </div>
                         );
                       }
@@ -404,7 +406,7 @@ export const BannerLegacy = forwardRef<HTMLDivElement, BannerLegacyProps>(({
                       if (!content.hasSecondDiscount) {
                         // Label on the left, vertically centered against the number
                         return (
-                          <div className="flex items-center justify-center" style={{ gap: `${12 * cs}px`, marginTop: `${16 * cs}px` }}>
+                          <div className={`flex items-center ${align === 'center' ? 'justify-center' : 'justify-start'}`} style={{ gap: `${12 * cs}px`, marginTop: `${16 * cs}px` }}>
                             {hasPrefix && renderLeftColumn(2 * cs, true)}
                             {renderValue('first')}
                           </div>
@@ -925,12 +927,11 @@ export const BannerLegacy = forwardRef<HTMLDivElement, BannerLegacyProps>(({
          {formData.ttdTemplate === 'gradient' && <div className="absolute inset-0 z-[15] pointer-events-none"><VoucherDecorations formData={formData} /></div>}
 
          <div className="absolute left-0 top-0 h-full w-[55%] z-20 pointer-events-none" style={{ transform: 'translateZ(0)' }}>
-             {/* 3:1 (TTD) gets 12px more room on the left than the 2:1 */}
-             <div className={`h-full w-full ${formData.bannerRatio === 'Landscape (3:1)' ? 'pl-[32px]' : 'pl-[20px]'} pr-[20px] py-[15px] flex flex-col justify-center items-start`}>
+             <div className={`h-full w-full pl-[32px] pr-[20px] py-[15px] flex flex-col justify-center items-start`}>
                  {landscapeContent}
              </div>
              {content.termsAndCondition && (
-                 <div className={`absolute ${formData.bannerRatio === 'Landscape (3:1)' ? 'bottom-[11px] left-[32px] max-w-[calc(100%-52px)]' : 'bottom-[15px] left-[20px] max-w-[calc(100%-40px)]'} z-30`}>
+                 <div className={`absolute ${formData.bannerRatio === 'Landscape (3:1)' ? 'bottom-[11px]' : 'bottom-[15px]'} left-[32px] max-w-[calc(100%-52px)] z-30`}>
                      <HighlightWrapper active={highlights?.tncDiff} label="Terms & Conditions Changed">
                          <div className="text-[6px] leading-[1.4] font-banner" style={{ color: content.termsColor || 'rgba(255,255,255,0.8)' }}>{renderHtml(termsText, "")}</div>
                      </HighlightWrapper>

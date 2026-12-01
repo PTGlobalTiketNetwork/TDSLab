@@ -209,6 +209,7 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
         headlineFormatSynced: src.headlineFormatSynced,
         labelDiscountFormatSynced: src.labelDiscountFormatSynced,
         headlineType: src.headlineType,
+        nudgeOnTop: src.nudgeOnTop,
         textShadow: src.textShadow,
         discountEnabled: src.discountEnabled,
         showCampaignLogo: src.showCampaignLogo,
