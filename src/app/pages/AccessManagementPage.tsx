@@ -61,6 +61,8 @@ function describeEvent(e: any, nameOf: (email?: string) => string): string {
       if (changes.length === 0) return `${actor} changed the approval settings`;
       return `${actor} turned ${list(changes.map(c => `${onOff(c.enabled)} illustrator approval for ${c.category}`))}`;
     }
+    case 'menu_visibility_changed':
+      return `${actor} changed the menu settings`;
     case 'dev_mode_changed': {
       if (e.enabled !== e.previousEnabled) return `${actor} turned dev mode ${e.enabled ? 'on' : 'off'}`;
       return `${actor} changed who is in dev mode`;
