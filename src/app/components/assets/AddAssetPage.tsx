@@ -20,6 +20,7 @@ interface AddAssetPageProps {
   isSidebarCollapsed: boolean;
   fullWidth?: boolean;
   userName?: string;
+  userAvatar?: string;
 }
 
 type UploadState = 'idle' | 'selected' | 'uploading';
@@ -39,7 +40,7 @@ interface BulkFile {
   errorMessage?: string;
 }
 
-export function AddAssetPage({ category: rawCategory, onBack, onSuccess, initialData, isSidebarCollapsed, fullWidth = false, userName }: AddAssetPageProps) {
+export function AddAssetPage({ category: rawCategory, onBack, onSuccess, initialData, isSidebarCollapsed, fullWidth = false, userName, userAvatar }: AddAssetPageProps) {
   const category = normalizeCategoryName(rawCategory);
   const isEditMode = !!initialData;
 
@@ -338,7 +339,7 @@ export function AddAssetPage({ category: rawCategory, onBack, onSuccess, initial
 
   return (
     <div className={containerClass}>
-      <Header title="Add Asset" fullWidth={true} showLogo={true} hideControls={true} userName={userName} onLogout={handleLogout} />
+      <Header title="Add Asset" fullWidth={true} showLogo={true} hideControls={true} userName={userName} userAvatar={userAvatar} onLogout={handleLogout} />
 
       {/* Breadcrumbs */}
       <div className="w-full max-w-[600px] mb-6 flex items-center text-[12px] text-[#71747d] font-medium">
