@@ -374,6 +374,30 @@ async function pingNotifications(userId: string) {
   }
 }
 
+// Menu Management (sidebar menus / features on, off or admin-only). Stored in KV: the old storage file and
+// app_settings row were never written (bucket only accepts images; table has no "key" column).
+// Read by everyone, signed in or not (the sidebar needs it before login); written by admins only.
+const MENU_VISIBILITY_KEY = "settings:menu-visibility";
+
+app.get(`${ROUTE_PREFIX}/settings/menu-visibility`, async (c) => {
+  return c.json((await kv.get(MENU_VISIBILITY_KEY)) || null);
+});
+
+app.put(`${ROUTE_PREFIX}/settings/menu-visibility`, async (c) => {
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Admin access required" }, 403);
+  const body = await c.req.json();
+  if (!body || typeof body !== "object" || Array.isArray(body)) return c.json({ error: "Expected an object" }, 400);
+  const previous = await kv.get(MENU_VISIBILITY_KEY);
+  const now = new Date().toISOString();
+  await kv.set(MENU_VISIBILITY_KEY, body);
+  await kv.set(`${ACCESS_AUDIT_PREFIX}${now}:${crypto.randomUUID()}`, {
+    action: "menu_visibility_changed", actorId: actor.user.id, actorEmail: actor.user.email,
+    targetId: MENU_VISIBILITY_KEY, previous: previous || null, next: body, timestamp: now,
+  });
+  return c.json(body);
+});
+
 app.get(`${ROUTE_PREFIX}/settings/approval`, async (c) => {
   const user = await getAuthenticatedUser(c);
   if (!user) return c.json({ error: "Authentication required" }, 401);

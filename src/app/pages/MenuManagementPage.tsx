@@ -26,8 +26,16 @@ const BANNER_MENU_ITEMS = MANAGED_MENU_ITEMS.filter((item) => item !== 'Auto Tra
 export function MenuManagementPage(_props: { isSidebarCollapsed?: boolean }) {
   const { visibility, setVisibility, setAdminOnly, setShowNewBadge, loading } = useMenuVisibility();
 
+  // Saves for everyone; on failure the switch flips back and the error is shown instead of a success toast.
+  const save = async (fn: () => Promise<void>) => {
+    try { await fn(); return true; } catch (err: any) {
+      toast.custom((id) => <TiketSnackbar id={id} message={err?.message || 'Failed to save menu settings'} variant="error" />);
+      return false;
+    }
+  };
+
   const handleToggle = async (item: ManagedMenuItem, value: boolean) => {
-    await setVisibility(item, value);
+    if (!(await save(() => setVisibility(item, value)))) return;
     toast.custom((id) => (
       <TiketSnackbar
         id={id}
@@ -37,7 +45,7 @@ export function MenuManagementPage(_props: { isSidebarCollapsed?: boolean }) {
   };
 
   const handleAdminOnlyToggle = async (item: ManagedMenuItem, value: boolean) => {
-    await setAdminOnly(item, value);
+    if (!(await save(() => setAdminOnly(item, value)))) return;
     toast.custom((id) => (
       <TiketSnackbar
         id={id}
@@ -47,7 +55,7 @@ export function MenuManagementPage(_props: { isSidebarCollapsed?: boolean }) {
   };
 
   const handleBadgeToggle = async (item: ManagedMenuItem, value: boolean) => {
-    await setShowNewBadge(item, value);
+    if (!(await save(() => setShowNewBadge(item, value)))) return;
     toast.custom((id) => (
       <TiketSnackbar
         id={id}

@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, useCallback, ReactNode } from 'react';
-import { supabase } from '../utils/supabase/client';
+import { supabase, getAuthToken } from '../utils/supabase/client';
 import { projectId, publicAnonKey } from '../../utils/supabase/info';
 
 export const MANAGED_MENU_ITEMS = [
@@ -31,13 +31,10 @@ const DEFAULT_VISIBILITY: VisibilityMap = {
   'Auto Translate': { visible: true, adminOnly: false, showNewBadge: false },
 };
 
-const DB_KEY = 'banner_menu_visibility';
 const LOCAL_KEY = 'menu_visibility_cache';
 const CHANNEL_NAME = 'menu-visibility-settings';
-const STORAGE_PATH = 'settings/menu-visibility.json';
-const SERVER_URL = `https://${projectId}.supabase.co/functions/v1/make-server-67753e13`;
-// Public URL — no auth needed, readable by everyone
-const PUBLIC_SETTINGS_URL = `https://${projectId}.supabase.co/storage/v1/object/public/Banners/${STORAGE_PATH}`;
+// Stored in the edge function's KV store: readable by everyone, writable by admins only.
+const SETTINGS_URL = `https://${projectId}.supabase.co/functions/v1/make-server-67753e13/settings/menu-visibility`;
 
 interface MenuVisibilityContextValue {
   visibility: VisibilityMap;
@@ -72,31 +69,26 @@ function writeLocalCache(v: VisibilityMap) {
   try { localStorage.setItem(LOCAL_KEY, JSON.stringify(v)); } catch {}
 }
 
-/** Write visibility JSON to public Supabase Storage via the Edge Function (service role). */
-async function pushToPublicStorage(data: VisibilityMap) {
+/** Saved settings from the server, or null when none are saved yet / the server can't be reached. */
+async function fetchSettings(): Promise<unknown | null> {
   try {
-    const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
-    const form = new FormData();
-    form.append('file', blob, 'menu-visibility.json');
-    form.append('path', STORAGE_PATH);
-    await fetch(`${SERVER_URL}/upload`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${publicAnonKey}` },
-      body: form,
-    });
-  } catch {}
-}
-
-/** Fetch visibility from the public Storage URL (no auth needed). */
-async function fetchFromPublicStorage(): Promise<VisibilityMap | null> {
-  try {
-    const res = await fetch(`${PUBLIC_SETTINGS_URL}?t=${Date.now()}`);
-    if (res.ok) {
-      const json = await res.json();
-      return json as VisibilityMap;
-    }
+    const res = await fetch(`${SETTINGS_URL}?t=${Date.now()}`, { headers: { Authorization: `Bearer ${publicAnonKey}` } });
+    if (res.ok) return await res.json();
   } catch {}
   return null;
+}
+
+/** Saves for everyone; throws when the server refuses (e.g. not an admin) so the caller can tell the user. */
+async function saveSettings(data: VisibilityMap) {
+  const res = await fetch(SETTINGS_URL, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await getAuthToken()}` },
+    body: JSON.stringify(data),
+  });
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new Error(body?.error || `Failed to save menu settings (HTTP ${res.status})`);
+  }
 }
 
 /** Each item's stored value may still be the legacy plain boolean (pre-adminOnly/showNewBadge) — normalize to a config object per item instead of overwriting a whole item with the default. */
@@ -138,35 +130,13 @@ export function MenuVisibilityProvider({ children }: { children: ReactNode }) {
     ch.subscribe();
 
     const load = async () => {
-      // 1. Try public Storage URL — works for ALL users, no auth required
-      const fromStorage = await fetchFromPublicStorage();
-      if (fromStorage) {
-        applyAndCache(fromStorage);
-        setLoading(false);
-        return;
+      const saved = await fetchSettings();
+      if (saved) applyAndCache(saved);
+      else {
+        // Server unreachable or nothing saved yet: last known state, else the defaults
+        const cached = readLocalCache();
+        if (cached) applyAndCache(cached);
       }
-
-      // 2. Try DB directly (works for admin / if table RLS allows authenticated reads)
-      try {
-        const { data, error } = await supabase
-          .from('app_settings')
-          .select('value')
-          .eq('key', DB_KEY)
-          .maybeSingle();
-
-        if (!error && data?.value) {
-          applyAndCache(data.value);
-          // Sync to public storage so all users get it next time
-          pushToPublicStorage(normalizeVisibilityMap(data.value));
-          setLoading(false);
-          return;
-        }
-      } catch {}
-
-      // 3. Fallback: localStorage cache from a previous broadcast
-      const cached = readLocalCache();
-      if (cached) applyAndCache(cached);
-
       setLoading(false);
     };
 
@@ -186,8 +156,14 @@ export function MenuVisibilityProvider({ children }: { children: ReactNode }) {
     setVisibilityState(next);
     writeLocalCache(next);
 
-    // Push to public storage first so all users get the new state on next load
-    await pushToPublicStorage(next);
+    // Save first: if the server refuses, nothing is broadcast and the error reaches the caller
+    try {
+      await saveSettings(next);
+    } catch (err) {
+      setVisibilityState(visibility);
+      writeLocalCache(visibility);
+      throw err;
+    }
 
     // Broadcast to currently connected users for immediate effect
     channelRef.current?.send({
@@ -195,14 +171,6 @@ export function MenuVisibilityProvider({ children }: { children: ReactNode }) {
       event: 'visibility-update',
       payload: { data: next },
     });
-
-    // Persist to DB for durability / audit
-    try {
-      await supabase.from('app_settings').upsert(
-        { key: DB_KEY, value: next, updated_at: new Date().toISOString() },
-        { onConflict: 'key' }
-      );
-    } catch {}
   }, [visibility]);
 
   const setVisibility = useCallback(
