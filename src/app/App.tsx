@@ -120,11 +120,24 @@ function AppContent() {
       return null;
     };
 
-    // Get initial session
+    // Get initial session. getSession() resolves after supabase-js has tried to exchange a
+    // ?code= from an email link, so a code still here with no session means the link failed:
+    // it was opened in another browser than the one that asked for it, or it expired.
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (isMounted) {
         setSession(rejectNonTiket(session));
         setAuthLoading(false);
+        const params = new URLSearchParams(window.location.search);
+        if (params.has('code') && !session) {
+          window.history.replaceState(null, '', window.location.pathname);
+          toast.custom((t) => (
+            <TiketSnackbar
+              id={t}
+              message="This reset link is invalid or expired. Request a new one and open it in the same browser."
+              variant="error"
+            />
+          ));
+        }
       }
     });
 
@@ -136,7 +149,11 @@ function AppContent() {
       
       if (!isMounted) return;
 
-      if (event === 'SIGNED_OUT') {
+      if (event === 'PASSWORD_RECOVERY') {
+        // Reset link worked, wherever Supabase redirected it (Site URL or /auth/update-password)
+        setSession(rejectNonTiket(session));
+        navigate('/auth/update-password', { replace: true });
+      } else if (event === 'SIGNED_OUT') {
         setSession(null);
         navigate('/');
         setAuthView('login');
