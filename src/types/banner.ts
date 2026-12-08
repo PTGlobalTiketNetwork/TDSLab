@@ -14,8 +14,21 @@ export type ProductCategory =
 
 export type BannerStatus = 
   | "draft"
+  | "ready_for_approval"
+  | "approved"
   | "published" 
   | "archived";
+
+export interface BannerApproval {
+  submittedById: string;
+  submittedByName: string;
+  submittedAt: string;
+  reviewedById?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  decision?: "approved" | "changes_requested";
+  note?: string;
+}
 
 export type CampaignType = 
   | "daily_promo"
@@ -52,6 +65,9 @@ export interface Banner {
   lastEditedById?: string;
   lastEditedByName?: string;
   isSyncing?: boolean;
+  approval?: BannerApproval;
+  /** Created from a dev build: hidden from live lists and always excluded from Analytics. */
+  is_test?: boolean;
 }
 
 export type ViewMode = "grid" | "list";

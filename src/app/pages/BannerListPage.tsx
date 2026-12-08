@@ -16,6 +16,8 @@ import { handoffStore } from '../../utils/indexedDB';
 import { buildDlpZipManifest, dlpZipBaseName, buildTtdZipParams, listSetBanners } from '../utils/bannerCapture';
 import { TiketTabs } from '../components/ui/TiketTabs';
 import { getBannerCategory } from '../components/CategoryBadge';
+import { useAccess } from '../../context/AccessContext';
+import { canExport, canPublish, isIllustratorFor } from '../../utils/approvalPolicy';
 import { needsMigration, SETTINGS_VERSION } from '../components/create-banner/settingsVersion';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../components/ui/alert-dialog';
 
@@ -125,6 +127,20 @@ export function BannerListPage({
   const [draftTab, setDraftTab] = useState<string>('all');
   useEffect(() => { setDraftTab('all'); }, [categorySlug]);
 
+  // Illustrator approval (TTD Promo Asset)
+  const { isAdmin, illustratorCategories, approvalSettings } = useAccess();
+  const approvalActor = useMemo(() => ({ isAdmin, illustratorCategories }), [isAdmin, illustratorCategories]);
+  const isIllustrator = illustratorCategories.length > 0;
+  type ApprovalFilter = 'all' | 'ready_for_approval' | 'approved' | 'waiting_review';
+  const [approvalFilter, setApprovalFilter] = useState<ApprovalFilter>('all');
+  useEffect(() => { setApprovalFilter('all'); }, [categorySlug]);
+  const myId = session?.user?.id;
+  // Drafts page: my work in progress (draft / waiting / approved) + everything waiting for me if I am an illustrator
+  const isInProgress = (b: Banner) =>
+    (b.createdBy === myId && ['draft', 'ready_for_approval', 'approved'].includes(b.status)) ||
+    (b.status === 'ready_for_approval' && isIllustratorFor(approvalActor, b.category));
+  const canExportBanner = (b: Banner) => canExport(b, approvalActor, approvalSettings);
+
   // Load Banners
   useEffect(() => {
     if (session?.user?.id) {
@@ -219,10 +235,13 @@ export function BannerListPage({
     let filtered = [...banners];
 
     if (activeCategory === 'Drafts') {
-      filtered = filtered.filter(b => b.status === 'draft' && b.createdBy === session?.user.id);
+      filtered = filtered.filter(isInProgress);
       if (draftTab !== 'all') {
         filtered = filtered.filter(b => getBannerCategory(b) === draftTab);
       }
+      if (approvalFilter === 'ready_for_approval') filtered = filtered.filter(b => b.status === 'ready_for_approval');
+      else if (approvalFilter === 'approved') filtered = filtered.filter(b => b.status === 'approved');
+      else if (approvalFilter === 'waiting_review') filtered = filtered.filter(b => b.status === 'ready_for_approval' && b.createdBy !== myId && isIllustratorFor(approvalActor, b.category));
     } else {
       filtered = filtered.filter(b => b.status === 'published');
       if (activeCategory) {
@@ -276,7 +295,7 @@ export function BannerListPage({
     });
 
     return filtered;
-  }, [banners, searchQuery, activeCategory, session, verticalFilter, ratioFilter, sortBy, draftTab, isTtdPage, templateFilter]);
+  }, [banners, searchQuery, activeCategory, session, verticalFilter, ratioFilter, sortBy, draftTab, isTtdPage, templateFilter, approvalFilter, approvalActor]);
 
   // DYNAMIC FACETING: Extract unique ratios and verticals from CURRENT page category
   const { availableRatios, availableVerticals } = useMemo(() => {
@@ -284,7 +303,7 @@ export function BannerListPage({
     
     // Filter by category first (before applying user filters)
     if (activeCategory === 'Drafts') {
-      baseBanners = baseBanners.filter(b => b.status === 'draft' && b.createdBy === session?.user.id);
+      baseBanners = baseBanners.filter(isInProgress);
     } else {
       baseBanners = baseBanners.filter(b => b.status === 'published');
       if (activeCategory) {
@@ -657,6 +676,10 @@ export function BannerListPage({
   };
 
   const handleDownload = async (banner: Banner, scaleFactor: number = 1) => {
+      if (!canExportBanner(banner)) {
+        toast.custom((id) => <TiketSnackbar id={id} message="Waiting for illustrator approval" variant="error" />);
+        return;
+      }
       const cat = getBannerCategory(banner);
       if ((cat === 'DLP Assets' && banner.form_data?.dlp) || (cat === 'TTD Promo Asset' && banner.form_data?.ttd)) {
         setDownloadChoice({ banner, scaleFactor });
@@ -823,7 +846,12 @@ export function BannerListPage({
   };
 
   const handleBulkDownload = async (bulkBanners: Banner[]) => {
-    const downloadable = bulkBanners.filter(b => b.form_data || b.imageUrl);
+    const withImages = bulkBanners.filter(b => b.form_data || b.imageUrl);
+    const downloadable = withImages.filter(canExportBanner);
+    const skipped = withImages.length - downloadable.length;
+    if (skipped > 0) {
+      toast.custom((id) => <TiketSnackbar id={id} message={`${skipped} banner(s) skipped: waiting for illustrator approval`} />);
+    }
     if (downloadable.length === 0) {
       toast.custom((id) => <TiketSnackbar id={id} message="None of the selected banners have images" variant="error" />);
       return;
@@ -871,7 +899,11 @@ export function BannerListPage({
   };
 
   const handleBulkPublish = async (bulkBanners: Banner[]) => {
-    const drafts = bulkBanners.filter(b => b.status === 'draft');
+    const allDrafts = bulkBanners.filter(b => b.status === 'draft' || b.status === 'approved');
+    const drafts = allDrafts.filter(b => canPublish(b, approvalActor, approvalSettings));
+    if (allDrafts.length > drafts.length) {
+      toast.custom((id) => <TiketSnackbar id={id} message={`${allDrafts.length - drafts.length} item(s) skipped: they need illustrator approval first`} />);
+    }
     if (drafts.length === 0) return;
     try {
       await Promise.allSettled(
@@ -898,14 +930,31 @@ export function BannerListPage({
   // Draft counts per category tab (before user filters)
   const draftTabItems = useMemo(() => {
     if (!isDraftsPage) return [];
-    const drafts = banners.filter(b => b.status === 'draft' && b.createdBy === session?.user.id);
+    const drafts = banners.filter(isInProgress);
     const items = [{ id: 'all', label: `All (${drafts.length})` }];
     for (const cat of DRAFT_TAB_CATEGORIES) {
       const count = drafts.filter(b => getBannerCategory(b) === cat).length;
       if (count > 0) items.push({ id: cat, label: `${cat} (${count})` });
     }
     return items;
-  }, [banners, isDraftsPage, session]);
+  }, [banners, isDraftsPage, session, approvalActor]);
+
+  // Approval filters (only when there is something to filter): Ready for approval / Approved / Waiting for my review
+  const approvalTabItems = useMemo(() => {
+    if (!isDraftsPage) return [];
+    const mine = banners.filter(isInProgress);
+    const ready = mine.filter(b => b.status === 'ready_for_approval').length;
+    const approved = mine.filter(b => b.status === 'approved').length;
+    const waiting = isIllustrator ? mine.filter(b => b.status === 'ready_for_approval' && b.createdBy !== myId && isIllustratorFor(approvalActor, b.category)).length : 0;
+    const items: { id: string; label: string }[] = [{ id: 'all', label: 'All statuses' }];
+    if (ready > 0) items.push({ id: 'ready_for_approval', label: `Ready for approval (${ready})` });
+    if (approved > 0) items.push({ id: 'approved', label: `Approved (${approved})` });
+    if (isIllustrator && waiting > 0) items.push({ id: 'waiting_review', label: `Waiting for my review (${waiting})` });
+    return items;
+  }, [banners, isDraftsPage, isIllustrator, myId, approvalActor]);
+  useEffect(() => {
+    if (approvalFilter !== 'all' && !approvalTabItems.some(i => i.id === approvalFilter)) setApprovalFilter('all');
+  }, [approvalTabItems, approvalFilter]);
 
   // If the active tab disappears (e.g. last draft of that type deleted), fall back to All
   useEffect(() => {
@@ -957,11 +1006,20 @@ export function BannerListPage({
           onClearSelection={clearMultiSelect}
           showCategoryBadge={isDraftsPage}
           headerSlot={isDraftsPage && draftTabItems.length > 0 ? (
-            <TiketTabs
-              items={draftTabItems}
-              activeId={draftTab}
-              onChange={(id) => { setDraftTab(id); clearMultiSelect(); }}
-            />
+            <div className="flex flex-col gap-2">
+              <TiketTabs
+                items={draftTabItems}
+                activeId={draftTab}
+                onChange={(id) => { setDraftTab(id); clearMultiSelect(); }}
+              />
+              {approvalTabItems.length > 1 && (
+                <TiketTabs
+                  items={approvalTabItems}
+                  activeId={approvalFilter}
+                  onChange={(id) => { setApprovalFilter(id as ApprovalFilter); clearMultiSelect(); }}
+                />
+              )}
+            </div>
           ) : undefined}
         />
         <AlertDialog open={!!downloadChoice} onOpenChange={(o) => { if (!o) setDownloadChoice(null); }}>
@@ -1076,6 +1134,7 @@ export function BannerListPage({
           onBulkMoveToDrafts={handleBulkMoveToDrafts}
           onBulkPublish={handleBulkPublish}
           onClearSelection={clearMultiSelect}
+          onApprovalChanged={() => { void loadBanners(); onDataChange?.(); }}
           session={session}
           renderer={offscreenRendererRef}
         />

@@ -13,6 +13,8 @@ import { Checkbox as BaseCheckbox } from '../ui/checkbox';
 import { EditableSliderValue } from '../ui/EditableSliderValue';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { BannerService } from '../../../services/bannerService';
+import { useAccess } from '../../../context/AccessContext';
+import { canExport, canPublish, requiresApproval, WAITING_FOR_APPROVAL_TOOLTIP } from '../../../utils/approvalPolicy';
 import { AssetService } from '../../../services/assetService';
 import type { Asset } from '../../types/asset';
 import { SingleAssetUploadDialog } from '../assets/SingleAssetUploadDialog';
@@ -332,6 +334,17 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
     setBaseline({ forms: itemFormsKey(itemForms), iconUrl: verticalIconUrl });
   }, [editingId, hasUnsavedChanges, itemForms, verticalIconUrl]);
   // Stepper's back chevron: previous step while mid-flow, exit (with unsaved-changes confirm) only from the first step.
+  const original = useOriginalBanner(editingId);
+  // Illustrator approval (TTD Promo Asset): members submit instead of finishing, and can't export until approved.
+  const { isAdmin, illustratorCategories, approvalSettings } = useAccess();
+  const approvalActor = { isAdmin, illustratorCategories };
+  const needsApproval = requiresApproval('TTD Promo Asset', approvalActor, approvalSettings);
+  // Unsaved edits invalidate an existing approval (the server sends an edited approved asset back to draft)
+  const effectiveStatus = hasUnsavedChanges || !editingId ? 'draft' : (original.record?.status ?? 'draft');
+  const publishAllowed = canPublish({ category: 'TTD Promo Asset', status: effectiveStatus }, approvalActor, approvalSettings);
+  // A member needs to submit unless the asset is already approved and untouched (then Finish publishes it)
+  const mustSubmit = needsApproval && !publishAllowed;
+  const exportAllowed = canExport({ category: 'TTD Promo Asset', status: effectiveStatus }, approvalActor, approvalSettings);
   // Summary step downloads — same as DLP Assets: one ZIP with every picked item, or one banner's EN + ID.
   const [zipScaleOpen, setZipScaleOpen] = useState(false);
   const [isZipping, setIsZipping] = useState(false);
@@ -370,7 +383,7 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
   };
 
   // silent = auto-save: no navigation, no toasts (errors are thrown to the auto-save hook)
-  const saveProject = async (status: 'draft' | 'published' = 'published', { silent = false }: { silent?: boolean } = {}) => {
+  const saveProject = async (status: 'draft' | 'published' = 'published', { silent = false, submitForApproval = false }: { silent?: boolean; submitForApproval?: boolean } = {}) => {
     if (!silent) {
       (status === 'draft' ? setIsSavingDraft : setIsSaving)(true);
       await autoSave.waitForIdle();
@@ -466,18 +479,22 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
         setBaseline({ forms: itemFormsKey(swapAll(formsSnapshot)), iconUrl: iconSnapshot });
         return;
       }
+      if (submitForApproval) {
+        await BannerService.submitForApproval(id);
+        onBack(`"${projectName.trim()}" submitted for illustrator approval`);
+        return;
+      }
       onBack(`"${projectName.trim()}" ${status === 'draft' ? 'saved as draft' : 'saved'}`);
     } catch (err) {
       if (silent) throw err;
       console.error('TTD Promo Asset save failed', err);
-      toast.custom((t) => <TiketSnackbar id={t} message="Failed to save TTD Promo Asset" variant="error" />);
+      toast.custom((t) => <TiketSnackbar id={t} message={err instanceof Error && err.message ? err.message : 'Failed to save TTD Promo Asset'} variant="error" />);
     } finally {
       if (!silent) (status === 'draft' ? setIsSavingDraft : setIsSaving)(false);
     }
   };
 
   // Auto-save to Drafts: same requirements as the manual Save Draft (project name, name not taken)
-  const original = useOriginalBanner(editingId);
   const autoSave = useAutoSaveDraft({
     enabled: original.canAutoSave && !isSaving && !isSavingDraft && !!projectName.trim() && nameState.status !== 'invalid' && nameState.status !== 'checking',
     isDirty: hasUnsavedChanges,
@@ -864,9 +881,9 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
                 <PopoverTrigger asChild>
                   <button
                     type="button"
-                    disabled={downloadingCardId === id}
+                    disabled={downloadingCardId === id || !exportAllowed}
                     className="flex items-center justify-center w-[28px] h-[28px] rounded-[6px] text-[#007bff] bg-[#e7f2ff] hover:bg-[#d1e6ff] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                    title="Download this banner (EN + ID)"
+                    title={exportAllowed ? 'Download this banner (EN + ID)' : WAITING_FOR_APPROVAL_TOOLTIP}
                   >
                     <Download size={14} />
                   </button>
@@ -886,7 +903,8 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
                   <PopoverTrigger asChild>
                     <button
                       type="button"
-                      disabled={isZipping}
+                      disabled={isZipping || !exportAllowed}
+                      title={exportAllowed ? undefined : WAITING_FOR_APPROVAL_TOOLTIP}
                       className="flex items-center gap-[8px] px-[16px] py-[8px] rounded-[8px] text-[14px] font-bold bg-[#e7f2ff] text-[#007bff] hover:bg-[#d1e6ff] disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                     >
                       <Download size={16} />
@@ -1053,11 +1071,11 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
               disabled={isSaving || isSavingDraft || nameState.status === 'checking' || (current === 'select' && (!anyPicked || !projectName.trim()))}
               onClick={async () => {
                 if (current === 'select' && !(await validateName(projectName))) return;
-                if (isLast) await saveProject('published'); else goTo(index + 1);
+                if (isLast) { if (mustSubmit) await saveProject('draft', { submitForApproval: true }); else await saveProject('published'); } else goTo(index + 1);
               }}
               className="h-[52px] min-w-[140px] px-6 bg-[#007BFF] rounded-[8px] text-[18px] font-bold text-white hover:bg-[#0064D2] disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {isSaving ? 'Saving...' : (isLast ? 'Finish' : 'Next')}
+              {isSaving ? 'Saving...' : (isLast ? (mustSubmit ? 'Submit for approval' : 'Finish') : 'Next')}
             </button>
           </div>
         </div>

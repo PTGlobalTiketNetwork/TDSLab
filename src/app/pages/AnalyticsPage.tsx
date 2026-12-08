@@ -214,7 +214,8 @@ export function AnalyticsPage({ isSidebarCollapsed = false }: { isSidebarCollaps
 
   useEffect(() => {
     BannerService.listBanners()
-      .then(setBanners)
+      // Dev builds see test data in lists, but it never counts towards Analytics
+      .then((list) => setBanners(list.filter((b) => !b.is_test)))
       .catch(() => toast.custom((id) => <TiketSnackbar id={id} message="Failed to load projects" variant="error" />))
       .finally(() => setLoading(false));
   }, []);

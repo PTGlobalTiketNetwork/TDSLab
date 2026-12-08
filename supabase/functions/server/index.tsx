@@ -75,11 +75,19 @@ const BOOTSTRAP_ADMIN_EMAIL = "ryan.setiawan@tiket.com";
 
 type AccessRole = "admin" | "member";
 
+// Categories that can be put behind illustrator approval. Adding a category = one entry here
+// (and in APPROVAL_CATEGORIES in src/utils/approvalPolicy.ts).
+const APPROVAL_CATEGORIES = ["TTD Promo Asset"];
+const isIllustratorFor = (member: { active?: boolean; illustratorCategories?: string[] } | null | undefined, category?: string) =>
+  Boolean(member?.active && category && member.illustratorCategories?.includes(category));
+
 type AccessMember = {
   userId: string;
   email: string;
   displayName?: string;
   role: AccessRole;
+  // Categories this member reviews (e.g. ["TTD Promo Asset"]). Illustrators are per category, not global.
+  illustratorCategories?: string[];
   active: boolean;
   addedBy: string | null;
   addedAt: string;
@@ -186,6 +194,8 @@ app.get(`${ROUTE_PREFIX}/access/me`, async (c) => {
     role: member?.active ? member.role : null,
     isWhitelisted: Boolean(member?.active),
     isAdmin: member?.active && member.role === "admin",
+    illustratorCategories: member?.active ? (member.illustratorCategories || []) : [],
+    isIllustrator: Boolean(member?.active && (member.illustratorCategories || []).length > 0),
   });
 });
 
@@ -213,21 +223,26 @@ app.get(`${ROUTE_PREFIX}/access/accounts`, async (c) => {
 app.post(`${ROUTE_PREFIX}/access/members`, async (c) => {
   const actor = await requireAdmin(c);
   if (!actor) return c.json({ error: "Admin access required" }, 403);
-  const { userId, role } = await c.req.json();
+  const { userId, role, illustratorCategories } = await c.req.json();
   if (!userId || !["admin", "member"].includes(role)) return c.json({ error: "Valid userId and role are required" }, 400);
+  if (illustratorCategories !== undefined && (!Array.isArray(illustratorCategories) || illustratorCategories.some((cat: unknown) => !APPROVAL_CATEGORIES.includes(cat as string)))) {
+    return c.json({ error: "illustratorCategories must be a list of approvable categories" }, 400);
+  }
   const { data, error } = await getSupabase().auth.admin.getUserById(userId);
   if (error || !data.user?.email) return c.json({ error: "Existing account not found" }, 404);
   const now = new Date().toISOString();
   const previous = await kv.get(`${ACCESS_PREFIX}${userId}`) as AccessMember | null;
   const member: AccessMember = {
     userId, email: data.user.email, displayName: data.user.user_metadata?.name,
-    role, active: true, addedBy: actor.user.id, addedAt: previous?.addedAt || now, updatedAt: now,
+    role, illustratorCategories: Array.isArray(illustratorCategories) ? [...new Set(illustratorCategories as string[])] : (previous?.illustratorCategories || []),
+    active: true, addedBy: actor.user.id, addedAt: previous?.addedAt || now, updatedAt: now,
     revokedBy: null, revokedAt: null,
   };
   await kv.set(`${ACCESS_PREFIX}${userId}`, member);
   await kv.set(`${ACCESS_AUDIT_PREFIX}${now}:${crypto.randomUUID()}`, {
     action: previous ? "updated" : "added", actorId: actor.user.id, actorEmail: actor.user.email,
-    targetId: userId, targetEmail: member.email, previousRole: previous?.role || null, role, timestamp: now,
+    targetId: userId, targetEmail: member.email, previousRole: previous?.role || null, role,
+    previousIllustratorCategories: previous?.illustratorCategories || [], illustratorCategories: member.illustratorCategories, timestamp: now,
   });
   return c.json(member);
 });
@@ -251,6 +266,243 @@ app.post(`${ROUTE_PREFIX}/access/members/:userId/revoke`, async (c) => {
   });
   return c.json(member);
 });
+
+// --- Approval workflow (TTD Promo Asset) ---
+// KEEP IN SYNC with src/utils/approvalPolicy.ts: the rule below is the server mirror of requiresApproval().
+const APPROVAL_SETTINGS_KEY = "settings:approval";
+const NOTIF_PREFIX = "notif:";
+type ApprovalSettings = Record<string, { enabled: boolean }>;
+// Off until an admin turns it on (Settings > Access Management), so deploying this does not change live behaviour.
+const DEFAULT_APPROVAL_SETTINGS: ApprovalSettings = { "TTD Promo Asset": { enabled: false } };
+
+async function getApprovalSettings(): Promise<ApprovalSettings> {
+  const stored = await kv.get(APPROVAL_SETTINGS_KEY) as ApprovalSettings | null | undefined;
+  return { ...DEFAULT_APPROVAL_SETTINGS, ...(stored || {}) };
+}
+
+function approvalEnabledFor(settings: ApprovalSettings, category?: string): boolean {
+  return Boolean(category && settings[category]?.enabled);
+}
+
+// Mirror of requiresApproval(): switch on for the category AND the actor is not an admin/illustrator.
+function actorRequiresApproval(settings: ApprovalSettings, category: string | undefined, member: AccessMember | null): boolean {
+  const privileged = Boolean(member?.active && (member.role === "admin" || isIllustratorFor(member, category)));
+  return approvalEnabledFor(settings, category) && !privileged;
+}
+
+// Dev mode (admin-controlled): while enabled, banners CREATED by the listed users are tagged is_test, so whatever
+// they try out never counts towards Analytics and stays hidden from everyone who is not in dev mode.
+const DEVMODE_KEY = "settings:devmode";
+type DevModeSettings = { enabled: boolean; userIds: string[] };
+async function getDevMode(): Promise<DevModeSettings> {
+  const stored = await kv.get(DEVMODE_KEY) as Partial<DevModeSettings> | null | undefined;
+  return { enabled: Boolean(stored?.enabled), userIds: Array.isArray(stored?.userIds) ? stored!.userIds! : [] };
+}
+const isDevModeActiveFor = (settings: DevModeSettings, userId?: string) => Boolean(userId && settings.enabled && settings.userIds.includes(userId));
+
+app.get(`${ROUTE_PREFIX}/settings/devmode`, async (c) => {
+  const user = await getAuthenticatedUser(c);
+  if (!user) return c.json({ error: "Authentication required" }, 401);
+  const settings = await getDevMode();
+  const member = await getAccessMember(user);
+  const active = isDevModeActiveFor(settings, user.id);
+  // Everyone learns only whether dev mode is on for them; admins also get the full list.
+  if (member?.active && member.role === "admin") return c.json({ ...settings, active });
+  return c.json({ active });
+});
+
+app.put(`${ROUTE_PREFIX}/settings/devmode`, async (c) => {
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Admin access required" }, 403);
+  const body = await c.req.json();
+  const previous = await getDevMode();
+  const next: DevModeSettings = {
+    enabled: typeof body?.enabled === "boolean" ? body.enabled : previous.enabled,
+    userIds: Array.isArray(body?.userIds) ? [...new Set((body.userIds as unknown[]).filter((id): id is string => typeof id === "string"))] : previous.userIds,
+  };
+  const now = new Date().toISOString();
+  await kv.set(DEVMODE_KEY, next);
+  await kv.set(`${ACCESS_AUDIT_PREFIX}${now}:${crypto.randomUUID()}`, {
+    action: "dev_mode_changed", actorId: actor.user.id, actorEmail: actor.user.email,
+    targetId: "settings:devmode", enabled: next.enabled, previousEnabled: previous.enabled,
+    userCount: next.userIds.length, previousUserCount: previous.userIds.length, timestamp: now,
+  });
+  return c.json({ ...next, active: isDevModeActiveFor(next, actor.user.id) });
+});
+
+async function notify(userId: string, payload: Record<string, unknown>) {
+  const createdAt = new Date().toISOString();
+  const id = crypto.randomUUID();
+  const key = `${NOTIF_PREFIX}${userId}:${createdAt}:${id}`;
+  await kv.set(key, { ...payload, key, userId, read: false, createdAt });
+}
+
+app.get(`${ROUTE_PREFIX}/settings/approval`, async (c) => {
+  const user = await getAuthenticatedUser(c);
+  if (!user) return c.json({ error: "Authentication required" }, 401);
+  return c.json(await getApprovalSettings());
+});
+
+app.put(`${ROUTE_PREFIX}/settings/approval`, async (c) => {
+  const actor = await requireAdmin(c);
+  if (!actor) return c.json({ error: "Admin access required" }, 403);
+  const body = await c.req.json();
+  const previous = await getApprovalSettings();
+  const next: ApprovalSettings = { ...previous };
+  for (const [category, value] of Object.entries(body || {})) {
+    if (APPROVAL_CATEGORIES.includes(category) && typeof (value as any)?.enabled === "boolean") next[category] = { enabled: (value as any).enabled };
+  }
+  const now = new Date().toISOString();
+  const changes = Object.keys(next)
+    .filter((category) => Boolean(next[category]?.enabled) !== Boolean(previous[category]?.enabled))
+    .map((category) => ({ category, enabled: Boolean(next[category]?.enabled) }));
+  await kv.set(APPROVAL_SETTINGS_KEY, next);
+  await kv.set(`${ACCESS_AUDIT_PREFIX}${now}:${crypto.randomUUID()}`, {
+    action: "approval_setting_changed", actorId: actor.user.id, actorEmail: actor.user.email,
+    targetId: "settings:approval", targetEmail: JSON.stringify(next), changes, timestamp: now,
+  });
+  return c.json(next);
+});
+
+app.get(`${ROUTE_PREFIX}/notifications`, async (c) => {
+  const user = await getAuthenticatedUser(c);
+  if (!user) return c.json({ error: "Authentication required" }, 401);
+  const items = await kv.getByPrefix(`${NOTIF_PREFIX}${user.id}:`) as any[];
+  items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  return c.json(items.slice(0, 50));
+});
+
+app.post(`${ROUTE_PREFIX}/notifications/read-all`, async (c) => {
+  const user = await getAuthenticatedUser(c);
+  if (!user) return c.json({ error: "Authentication required" }, 401);
+  const items = (await kv.getByPrefix(`${NOTIF_PREFIX}${user.id}:`) as any[]).filter((n) => !n.read);
+  await Promise.all(items.map((n) => kv.set(n.key, { ...n, read: true })));
+  return c.json({ updated: items.length });
+});
+
+app.post(`${ROUTE_PREFIX}/notifications/read`, async (c) => {
+  const user = await getAuthenticatedUser(c);
+  if (!user) return c.json({ error: "Authentication required" }, 401);
+  const { key } = await c.req.json();
+  // Only the owner may touch a notification: the key is namespaced by user id.
+  if (typeof key !== "string" || !key.startsWith(`${NOTIF_PREFIX}${user.id}:`)) return c.json({ error: "Not found" }, 404);
+  const current = await kv.get(key);
+  if (!current) return c.json({ error: "Not found" }, 404);
+  await kv.set(key, { ...current, read: true });
+  return c.json({ ok: true });
+});
+
+app.post(`${ROUTE_PREFIX}/banners/:id/submit-approval`, async (c) => {
+  try {
+    const user = await getAuthenticatedUser(c);
+    if (!user) return c.json({ error: "Authentication required" }, 401);
+    const id = c.req.param("id");
+    const banner = await kv.get(`banner:${id}`);
+    if (!banner) return c.json({ error: "Banner not found" }, 404);
+    const settings = await getApprovalSettings();
+    if (!approvalEnabledFor(settings, banner.category)) return c.json({ error: "Approval is not enabled for this category" }, 409);
+    if (banner.status !== "draft") return c.json({ error: `Only drafts can be submitted (current status: ${banner.status})` }, 409);
+    const now = new Date().toISOString();
+    const submitterName = user.user_metadata?.name || user.email || "Unknown";
+    banner.status = "ready_for_approval";
+    banner.approval = { submittedById: user.id, submittedByName: submitterName, submittedAt: now };
+    banner.updatedAt = now;
+    await kv.set(`banner:${id}`, banner);
+    const members = await kv.getByPrefix(ACCESS_PREFIX) as AccessMember[];
+    const illustrators = members.filter((m) => isIllustratorFor(m, banner.category) && m.userId !== user.id);
+    await Promise.all(illustrators.map((m) => notify(m.userId, {
+      type: "approval_requested", bannerId: id, bannerName: banner.name, actorName: submitterName,
+    })));
+    await kv.set(`activity:${now}:${id}`, {
+      user_id: user.id, user_name: submitterName, user_avatar: null, target_name: banner.name, target_type: "banner",
+      action: "submitted_for_approval", version: banner.version || 1, timestamp: now, banner_id: id, category: banner.category,
+      ...(banner.is_test ? { is_test: true } : {}),
+    });
+    return c.json(banner);
+  } catch (err) {
+    console.error("Error submitting for approval:", err);
+    return c.json({ error: "Failed to submit for approval" }, 500);
+  }
+});
+
+app.post(`${ROUTE_PREFIX}/banners/:id/review`, async (c) => {
+  try {
+    const user = await getAuthenticatedUser(c);
+    if (!user) return c.json({ error: "Authentication required" }, 401);
+    const member = await getAccessMember(user);
+    const id = c.req.param("id");
+    const { decision, note } = await c.req.json();
+    if (!["approved", "changes_requested"].includes(decision)) return c.json({ error: "decision must be approved or changes_requested" }, 400);
+    const trimmedNote = typeof note === "string" ? note.trim() : "";
+    if (decision === "changes_requested" && !trimmedNote) return c.json({ error: "A note is required when requesting changes" }, 400);
+    const banner = await kv.get(`banner:${id}`);
+    if (!banner) return c.json({ error: "Banner not found" }, 404);
+    if (!isIllustratorFor(member, banner.category)) return c.json({ error: "Illustrator access for this category is required" }, 403);
+    const settings = await getApprovalSettings();
+    if (!approvalEnabledFor(settings, banner.category)) return c.json({ error: "Approval is not enabled for this category" }, 409);
+    if (banner.status !== "ready_for_approval") return c.json({ error: `Banner is not waiting for approval (current status: ${banner.status})` }, 409);
+    const now = new Date().toISOString();
+    const reviewerName = user.user_metadata?.name || user.email || "Unknown";
+    banner.status = decision === "approved" ? "approved" : "draft";
+    banner.approval = {
+      ...(banner.approval || {}), reviewedById: user.id, reviewedByName: reviewerName, reviewedAt: now,
+      decision, ...(trimmedNote ? { note: trimmedNote } : {}),
+    };
+    banner.updatedAt = now;
+    await kv.set(`banner:${id}`, banner);
+    const submitterId = banner.approval?.submittedById;
+    if (submitterId && submitterId !== user.id) {
+      await notify(submitterId, {
+        type: decision, bannerId: id, bannerName: banner.name, actorName: reviewerName, ...(trimmedNote ? { note: trimmedNote } : {}),
+      });
+    }
+    await kv.set(`activity:${now}:${id}`, {
+      user_id: user.id, user_name: reviewerName, user_avatar: null, target_name: banner.name, target_type: "banner",
+      action: decision === "approved" ? "approved" : "changes_requested", version: banner.version || 1, timestamp: now,
+      banner_id: id, category: banner.category, ...(banner.is_test ? { is_test: true } : {}),
+    });
+    return c.json(banner);
+  } catch (err) {
+    console.error("Error reviewing banner:", err);
+    return c.json({ error: "Failed to review banner" }, 500);
+  }
+});
+
+// Returns a 403 Response when `actor` may not store `incoming` over `stored` under the approval rules, else null.
+// Also rewrites `incoming.status`/`incoming.approval` so the approval state can only change through the
+// submit-approval / review endpoints (or by editing an approved banner, which sends it back to draft).
+async function enforceApprovalOnSave(c: any, incoming: any, stored: any | null): Promise<Response | null> {
+  const category = incoming.category || stored?.category;
+  const settings = await getApprovalSettings();
+  if (!approvalEnabledFor(settings, category)) return null;
+  const user = await getAuthenticatedUser(c);
+  const member = user ? await getAccessMember(user) : null;
+  const gated = actorRequiresApproval(settings, category, member);
+  const storedStatus = stored?.status;
+
+  // The approval record is server-owned.
+  if (stored?.approval) incoming.approval = stored.approval; else delete incoming.approval;
+
+  if (!gated) return null; // admins / illustrators skip the gate
+
+  const formChanged = !stored || JSON.stringify(stored.form_data ?? null) !== JSON.stringify(incoming.form_data ?? null);
+
+  if (["ready_for_approval", "approved"].includes(incoming.status) && incoming.status !== storedStatus) {
+    return c.json({ error: "Status can only change through submit-approval / review" }, 403);
+  }
+  if (incoming.status === "approved" && formChanged) {
+    // Editing an approved asset invalidates the approval.
+    incoming.status = "draft";
+    if (incoming.approval) incoming.approval = { ...incoming.approval, decision: undefined, reviewedAt: undefined };
+  }
+  if (incoming.status === "published") {
+    const metaOnlyEdit = storedStatus === "published" && !formChanged;
+    if (storedStatus !== "approved" && !metaOnlyEdit) {
+      return c.json({ error: "Illustrator approval is required before publishing" }, 403);
+    }
+  }
+  return null;
+}
 
 // --- Banner Endpoints ---
 
@@ -276,6 +528,19 @@ app.post(`${ROUTE_PREFIX}/banners`, async (c) => {
         banner.createdAt = now();
     }
 
+    // Approval gate (TTD Promo Asset): a re-POST of an existing id is treated like an update.
+    const existing = await kv.get(`banner:${banner.id}`);
+    // Test data (created from a dev build): hidden from live lists/Analytics. Only settable when the record is first created.
+    if (existing) { if (existing.is_test) banner.is_test = true; else delete banner.is_test; }
+    else {
+      if (banner.is_test !== true) delete banner.is_test;
+      // Dev mode: a brand-new record created by a dev-mode user is test data, whatever the client sent.
+      const creator = await getAuthenticatedUser(c);
+      if (creator && isDevModeActiveFor(await getDevMode(), creator.id)) banner.is_test = true;
+    }
+    const denied = await enforceApprovalOnSave(c, banner, existing || null);
+    if (denied) return denied;
+
     // Save to KV
     // Key format: banner:{id}
     await kv.set(`banner:${banner.id}`, banner);
@@ -293,6 +558,7 @@ app.post(`${ROUTE_PREFIX}/banners`, async (c) => {
             version: banner.version || 1,
             timestamp: now(),
             banner_id: banner.id,
+            ...(banner.is_test ? { is_test: true } : {}),
             category: banner.category || 'Promo Banner'
         };
         await kv.set(activityKey, activityData);
@@ -377,8 +643,15 @@ app.put(`${ROUTE_PREFIX}/banners/:id`, async (c) => {
     // Rule: Only snapshot if status is becoming 'published'. 
     // If status remains 'draft', we simply overwrite.
     
-    const isPublishing = banner.status === 'published';
     const oldBanner = await kv.get(`banner:${id}`);
+    // The test flag is fixed at creation: an update can neither add nor remove it.
+    if (oldBanner?.is_test) banner.is_test = true; else delete banner.is_test;
+
+    // Approval gate (TTD Promo Asset): may rewrite banner.status / banner.approval, or reject with 403.
+    const denied = await enforceApprovalOnSave(c, banner, oldBanner || null);
+    if (denied) return denied;
+
+    const isPublishing = banner.status === 'published';
     
     // 1. GET CURRENT DATA (Pre-fetch)
     // Identify Current Version. If not found, default to 1.
@@ -461,6 +734,7 @@ app.put(`${ROUTE_PREFIX}/banners/:id`, async (c) => {
             version: banner.version,
             timestamp: now(),
             banner_id: id, // Store banner ID for click handling
+            ...(banner.is_test ? { is_test: true } : {}),
             category: banner.category || 'Promo Banner'
         };
         await kv.set(activityKey, activityData);

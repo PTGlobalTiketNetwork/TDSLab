@@ -34,9 +34,11 @@ import { AssetLibraryPage } from './pages/AssetLibraryPage';
 import { CreateBannerTypeModal } from './components/CreateBannerTypeModal';
 import { getUserDisplayName, getUserAvatarUrl } from './utils/userDisplay';
 import { AccessProvider, useAccess } from '../context/AccessContext';
+import { DevModeLabel } from './components/DevModeLabel';
 import { AccessGate } from './components/AccessGate';
 import { MenuVisibilityProvider } from '../context/MenuVisibilityContext';
 import { MenuManagementPage } from './pages/MenuManagementPage';
+import { DevModePage } from './pages/DevModePage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 
 // Browser detection utility
@@ -136,7 +138,7 @@ function AppContent() {
             banners.forEach(b => {
                 if (b.status === 'published' && b.category) {
                     counts[b.category] = (counts[b.category] || 0) + 1;
-                } else if (b.status === 'draft' && b.createdBy === session.user.id) {
+                } else if ((b.status === 'draft' || b.status === 'ready_for_approval' || b.status === 'approved') && b.createdBy === session.user.id) {
                     drafts++;
                 }
             });
@@ -204,6 +206,9 @@ function AppContent() {
       if (path === '/settings/menu') {
           return 'Menu Management';
       }
+      if (path === '/settings/dev-mode') {
+          return 'Dev Mode';
+      }
       if (path.includes('/settings/')) {
           return 'AI Models';
       }
@@ -261,6 +266,7 @@ function AppContent() {
       if (item === 'AI Models') { navigate('/settings/ai-models'); return; }
       if (item === 'Access Management') { navigate('/settings/access'); return; }
       if (item === 'Menu Management') { navigate('/settings/menu'); return; }
+      if (item === 'Dev Mode') { navigate('/settings/dev-mode'); return; }
 
       if (item === 'Generative Resize') {
           navigate('/tools/generative-resize');
@@ -481,6 +487,7 @@ function AppContent() {
         <Route path="/settings/access" element={<AccessGate adminOnly><AccessManagementPage /></AccessGate>} />
         <Route path="/analytics" element={<AccessGate adminOnly><AnalyticsPage isSidebarCollapsed={isSidebarCollapsed} /></AccessGate>} />
         <Route path="/settings/menu" element={<AccessGate adminOnly><MenuManagementPage isSidebarCollapsed={isSidebarCollapsed} /></AccessGate>} />
+        <Route path="/settings/dev-mode" element={<AccessGate adminOnly><DevModePage /></AccessGate>} />
         <Route 
             path="/tools/generative-resize" 
             element={<AccessGate><GenerativeResizePage isSidebarCollapsed={isSidebarCollapsed} session={session} /></AccessGate>} 
@@ -522,6 +529,7 @@ export default function App() {
             <GlobalInteractionProvider>
                 <NavigationBlockerProvider>
                     <AssetPreloaderProvider>
+                        <DevModeLabel />
                         <AppContent />
                     </AssetPreloaderProvider>
                 </NavigationBlockerProvider>
