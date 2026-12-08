@@ -4,6 +4,7 @@ import { projectId, publicAnonKey } from '../../../../utils/supabase/info';
 import { supabase } from '../../../utils/supabase/client';
 import { toast } from 'sonner';
 import { TiketSnackbar } from '../ui/TiketSnackbar';
+import { EMAIL_DOMAIN, toEmailUsername, toTiketEmail } from '@/utils/tiketEmail';
 
 interface SignUpProps {
   onSwitchToLogin: () => void;
@@ -11,7 +12,6 @@ interface SignUpProps {
 }
 
 export function SignUp({ onSwitchToLogin, onSignUpSuccess }: SignUpProps) {
-  const EMAIL_DOMAIN = '@tiket.com';
   const [name, setName] = useState('');
   const [emailUsername, setEmailUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -24,7 +24,7 @@ export function SignUp({ onSwitchToLogin, onSignUpSuccess }: SignUpProps) {
     setSignupError(null);
     setExistingAccount(false);
 
-    const email = `${emailUsername}${EMAIL_DOMAIN}`;
+    const email = toTiketEmail(emailUsername);
 
     if (!emailUsername) {
       setSignupError('Email is required.');
@@ -114,7 +114,7 @@ export function SignUp({ onSwitchToLogin, onSignUpSuccess }: SignUpProps) {
             <input
               type="text"
               value={emailUsername}
-              onChange={(e) => setEmailUsername(e.target.value.replace(/@.*$/, ''))}
+              onChange={(e) => setEmailUsername(toEmailUsername(e.target.value))}
               className="min-w-0 flex-1 px-[12px] py-[10px] rounded-l-[8px] outline-none text-[14px]"
               placeholder="name"
               required

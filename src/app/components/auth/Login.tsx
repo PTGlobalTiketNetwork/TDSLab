@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { supabase } from '../../../utils/supabase/client';
 import { toast } from 'sonner';
 import { TiketSnackbar } from '../ui/TiketSnackbar';
+import { EMAIL_DOMAIN, toEmailUsername, toTiketEmail } from '@/utils/tiketEmail';
 
 interface LoginProps {
   onSwitchToSignUp: () => void;
@@ -11,7 +12,6 @@ interface LoginProps {
 }
 
 export function Login({ onSwitchToSignUp, onSwitchToForgotPassword, onLoginSuccess }: LoginProps) {
-  const EMAIL_DOMAIN = '@tiket.com';
   const [emailUsername, setEmailUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -24,7 +24,7 @@ export function Login({ onSwitchToSignUp, onSwitchToForgotPassword, onLoginSucce
 
     try {
       const { error } = await supabase.auth.signInWithPassword({
-        email: `${emailUsername}${EMAIL_DOMAIN}`,
+        email: toTiketEmail(emailUsername),
         password,
       });
 
@@ -72,7 +72,7 @@ export function Login({ onSwitchToSignUp, onSwitchToForgotPassword, onLoginSucce
             <input
               type="text"
               value={emailUsername}
-              onChange={(e) => setEmailUsername(e.target.value.replace(/@.*$/, ''))}
+              onChange={(e) => setEmailUsername(toEmailUsername(e.target.value))}
               className="min-w-0 flex-1 px-[12px] py-[10px] rounded-l-[8px] outline-none text-[14px]"
               placeholder="name"
               required

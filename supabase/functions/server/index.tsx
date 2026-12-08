@@ -73,6 +73,11 @@ const ACCESS_PREFIX = "access:member:";
 const ACCESS_AUDIT_PREFIX = "access:audit:";
 const BOOTSTRAP_ADMIN_EMAIL = "ryan.setiawan@tiket.com";
 
+// Only tiket.com accounts may use TDS Lab. Same rule as src/utils/tiketEmail.ts; keep identical.
+const TIKET_EMAIL_RE = /^[a-z0-9._%+-]+@tiket\.com$/;
+const isTiketEmail = (email: unknown) =>
+  typeof email === "string" && TIKET_EMAIL_RE.test(email.trim().toLowerCase());
+
 type AccessRole = "admin" | "member";
 
 // Categories that can be put behind illustrator approval. Adding a category = one entry here
@@ -101,7 +106,10 @@ async function getAuthenticatedUser(c: any) {
   const token = authorization.replace(/^Bearer\s+/i, "");
   if (!token) return null;
   const { data, error } = await getSupabase().auth.getUser(token);
-  return error ? null : data.user;
+  // A non-tiket.com account (e.g. created straight against Supabase Auth with the
+  // public anon key) is treated as not signed in, on every route.
+  if (error || !isTiketEmail(data.user?.email)) return null;
+  return data.user;
 }
 
 async function ensureBootstrapAdmin(user: any): Promise<AccessMember | null> {
@@ -158,11 +166,12 @@ app.get(`${ROUTE_PREFIX}/health`, (c) => {
 // Sign up endpoint
 app.post(`${ROUTE_PREFIX}/signup`, async (c) => {
   try {
-    const { email, password, name } = await c.req.json();
+    const { email: rawEmail, password, name } = await c.req.json();
 
-    if (!email || !email.toLowerCase().endsWith("@tiket.com")) {
+    if (!isTiketEmail(rawEmail)) {
       return c.json({ error: "Only @tiket.com email addresses can sign up." }, 400);
     }
+    const email = rawEmail.trim().toLowerCase();
 
     const supabase = getSupabase();
 

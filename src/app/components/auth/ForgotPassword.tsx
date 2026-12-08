@@ -3,13 +3,14 @@ import { Loader2, ArrowLeft } from 'lucide-react';
 import { supabase } from '../../../utils/supabase/client';
 import { toast } from 'sonner';
 import { TiketSnackbar } from '../ui/TiketSnackbar';
+import { EMAIL_DOMAIN, toEmailUsername, toTiketEmail } from '@/utils/tiketEmail';
 
 interface ForgotPasswordProps {
   onBackToLogin: () => void;
 }
 
 export function ForgotPassword({ onBackToLogin }: ForgotPasswordProps) {
-  const [email, setEmail] = useState('');
+  const [emailUsername, setEmailUsername] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -21,7 +22,7 @@ export function ForgotPassword({ onBackToLogin }: ForgotPasswordProps) {
     setSuccessMsg(null);
 
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      const { error } = await supabase.auth.resetPasswordForEmail(toTiketEmail(emailUsername), {
         redirectTo: `${window.location.origin}/auth/update-password`,
       });
 
@@ -74,15 +75,18 @@ export function ForgotPassword({ onBackToLogin }: ForgotPasswordProps) {
       <form onSubmit={handleReset} className="flex flex-col gap-[20px]">
         <div className="flex flex-col gap-[8px]">
           <label className="text-[14px] font-medium text-[#303135]">Email</label>
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="w-full px-[12px] py-[10px] rounded-[8px] border border-[#d8dce8] focus:border-[#007BFF] focus:ring-1 focus:ring-[#007BFF] outline-none transition-all text-[14px]"
-            placeholder="name@company.com"
-            required
-            disabled={loading || !!successMsg}
-          />
+          <div className="w-full flex items-center rounded-[8px] border border-[#d8dce8] focus-within:border-[#007BFF] focus-within:ring-1 focus-within:ring-[#007BFF] transition-all">
+            <input
+              type="text"
+              value={emailUsername}
+              onChange={(e) => setEmailUsername(toEmailUsername(e.target.value))}
+              className="min-w-0 flex-1 px-[12px] py-[10px] rounded-l-[8px] outline-none text-[14px] bg-transparent"
+              placeholder="name"
+              required
+              disabled={loading || !!successMsg}
+            />
+            <span className="px-[12px] py-[10px] text-[14px] text-[#71747d] select-none">{EMAIL_DOMAIN}</span>
+          </div>
         </div>
 
         <button

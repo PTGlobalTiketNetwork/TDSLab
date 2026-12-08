@@ -23,7 +23,9 @@ import { svgPaths } from './components/create-banner/assets/Icons';
 import { AddAssetPage } from './components/assets/AddAssetPage';
 import { SettingsPage } from './pages/SettingsPage';
 import { AccessManagementPage } from './pages/AccessManagementPage';
-import { Toaster } from 'sonner';
+import { Toaster, toast } from 'sonner';
+import { TiketSnackbar } from './components/ui/TiketSnackbar';
+import { isTiketEmail } from '../utils/tiketEmail';
 import { AssetPreloaderProvider } from '../context/AssetPreloader';
 import { GlobalInteractionProvider } from '../context/GlobalInteractionContext';
 import { NavigationBlockerProvider } from '../context/NavigationBlockerContext';
@@ -109,10 +111,19 @@ function AppContent() {
   useEffect(() => {
     let isMounted = true;
 
+    // Only @tiket.com accounts may use the app. Signup is restricted server-side, but an
+    // account created any other way (e.g. straight against Supabase Auth) is signed out here.
+    const rejectNonTiket = (session: Session | null) => {
+      if (!session || isTiketEmail(session.user.email)) return session;
+      supabase.auth.signOut();
+      toast.custom((t) => <TiketSnackbar id={t} message="Only @tiket.com accounts can use TDS Lab." variant="error" />);
+      return null;
+    };
+
     // Get initial session
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (isMounted) {
-        setSession(session);
+        setSession(rejectNonTiket(session));
         setAuthLoading(false);
       }
     });
@@ -129,10 +140,8 @@ function AppContent() {
         setSession(null);
         navigate('/');
         setAuthView('login');
-      } else if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') {
-        setSession(session);
       } else {
-        setSession(session);
+        setSession(rejectNonTiket(session));
       }
     });
 
