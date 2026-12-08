@@ -455,7 +455,7 @@ function AppContent() {
             isSidebarCollapsed={isSidebarCollapsed}
             fullWidth={false}
             showLogo={false}
-            hideControls={activeSidebarItem === 'AI Models' || activeSidebarItem === 'Access Management' || activeSidebarItem === 'Generative Resize' || activeSidebarItem === 'Banner Translate' || activeSidebarItem === 'Image Generation' || activeSidebarItem === 'Analytics' || activeSidebarItem === 'Home'}
+            hideControls={['AI Models', 'Access Management', 'Menu Management', 'Dev Mode', 'Generative Resize', 'Banner Translate', 'Image Generation', 'Analytics', 'Home'].includes(activeSidebarItem)}
           />
         </>
       )}

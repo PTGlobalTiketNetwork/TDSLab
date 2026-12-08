@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import LogoTiketHorizontal from '../../imports/LogoTiketHorizontal-7-464';
+import LogoTdsLab from '@/app/components/LogoTdsLab';
 import svgPaths from '../../imports/svg-aiibt4855e';
 import svgPathsIcon from '../../imports/svg-z4vno468sm';
 import TdsIcVerticals from '../../imports/TdsIcVerticals';
@@ -8,6 +8,7 @@ import TdsIcImage from '../../imports/TdsIcImage-2031-7588';
 import RevIcFreeFuelTollParking from '../../imports/RevIcFreeFuelTollParking';
 import { User, BarChart3 } from 'lucide-react';
 import { useMenuVisibility, ManagedMenuItem } from '../../context/MenuVisibilityContext';
+import { useAccess } from '../../context/AccessContext';
 import { UserAvatar } from './UserAvatar';
 import { NotificationBell } from './NotificationBell';
 
@@ -202,6 +203,7 @@ export function Sidebar({
   const location = useLocation();
   const navigate = useNavigate();
   const isBannersActive = location.pathname.startsWith('/banners');
+  const { devModeActive } = useAccess();
   const isLogoAssetsActive = location.pathname.startsWith('/assets');
   const { isVisible, showNewBadge } = useMenuVisibility();
 
@@ -250,7 +252,7 @@ export function Sidebar({
       <div className="h-[100px] relative flex items-center">
         {!isCollapsed && (
           <div className="h-[42px] ml-[28px] overflow-clip w-[168px]">
-            <LogoTiketHorizontal />
+            <LogoTdsLab />
           </div>
         )}
         
@@ -637,7 +639,12 @@ export function Sidebar({
               <SubMenuItem label="AI Models" isActive={activeItem === 'AI Models'} onClick={() => onSelectItem?.('AI Models')} />
               <SubMenuItem label="Access Management" isActive={activeItem === 'Access Management'} onClick={() => onSelectItem?.('Access Management')} />
               <SubMenuItem label="Menu Management" isActive={activeItem === 'Menu Management'} onClick={() => onSelectItem?.('Menu Management')} />
-              <SubMenuItem label="Dev Mode" isActive={activeItem === 'Dev Mode'} onClick={() => onSelectItem?.('Dev Mode')} />
+              <SubMenuItem
+                label="Dev Mode"
+                isActive={activeItem === 'Dev Mode'}
+                onClick={() => onSelectItem?.('Dev Mode')}
+                badge={devModeActive ? <span className="px-2 py-0.5 bg-[#e8710a] text-white text-[10px] font-bold rounded">ON</span> : undefined}
+              />
             </div>
           )}
         </div>}

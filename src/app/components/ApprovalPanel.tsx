@@ -7,15 +7,16 @@ import { BannerService } from '../../services/bannerService';
 import { useAccess } from '../../context/AccessContext';
 import { canReview, isIllustratorFor, requiresApproval } from '../../utils/approvalPolicy';
 import { TiketSnackbar } from './ui/TiketSnackbar';
+import { STATUS_COLORS } from '../../utils/statusColors';
 import { REVIEW_ITEMS, formatReviewNote, parseReviewNote, reviewItemsOf, type MarkLang, type ReviewItemId, type ReviewMarks } from '../../utils/reviewNote';
 import { OffscreenBannerRenderer, type OffscreenBannerRendererHandle } from './OffscreenBannerRenderer';
 import { renderTtdVerticalIcon } from '../utils/bannerCapture';
 import { MarkupDialog, MarkThumbs, flattenMarkup, type LangStrokes } from './ReviewMarkup';
 
 const STATUS_STYLE: Record<string, { label: string; className: string }> = {
-  ready_for_approval: { label: 'Ready for approval', className: 'bg-[#fff4e0] text-[#b25e00]' },
-  approved: { label: 'Approved', className: 'bg-[#e6f7ed] text-[#12804a]' },
-  changes_requested: { label: 'Changes requested', className: 'bg-[#fdecec] text-[#c62828]' },
+  ready_for_approval: { label: 'Ready for approval', className: STATUS_COLORS.waiting },
+  approved: { label: 'Approved', className: STATUS_COLORS.approved },
+  changes_requested: { label: 'Changes requested', className: STATUS_COLORS.changesRequested },
 };
 
 /** Small pill for the approval state (waiting / approved / sent back); renders nothing for any other status. */
