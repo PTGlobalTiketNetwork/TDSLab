@@ -29,13 +29,23 @@ const verticalOf = (b: Banner) => (b.product === 'Transport' ? 'Flight' : (b.pro
 const creatorOf = (b: Banner) => (b.creatorName || '').trim() || 'Unknown';
 const ratioOf = (b: Banner) => ((b as any).form_data?.bannerRatio as string | undefined) || 'Unknown';
 
-/** EN + ID versions count as separate deliverables. A DLP project counts every entry point / header it contains. */
+/** EN + ID versions count as separate deliverables. Projects that hold several banners count every banner in them:
+ *  DLP (entry points + headers), TTD Promo Asset (2:1 / 3:1 / 5:1, plus the Brand Icon, one file), and a Promo Banner
+ *  shipped with a Desktop (5:1) version. */
 function assetsOf(b: Banner): number {
-  const dlp = (b as any).form_data?.dlp;
+  const fd = (b as any).form_data;
+  const dlp = fd?.dlp;
   if (b.category === 'DLP Assets' && dlp) {
     const n = Object.keys(dlp.entryPoints || {}).length + (dlp.header?.mobile ? 1 : 0) + (dlp.header?.desktop ? 1 : 0);
     return Math.max(1, n) * 2;
   }
+  const ttd = fd?.ttd;
+  if (b.category === 'TTD Promo Asset' && ttd) {
+    const banners = ['banner2x1', 'banner3x1', 'banner5x1'].filter((id) => ttd[id]).length;
+    const brandIcon = 'verticalIconUrl' in ttd ? 1 : 0;
+    return Math.max(1, banners) * 2 + brandIcon;
+  }
+  if (fd?.provideDesktopBanner && fd?.bannerRatio === 'Landscape (2:1)') return 4;
   return 2;
 }
 

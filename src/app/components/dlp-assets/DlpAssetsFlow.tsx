@@ -179,10 +179,15 @@ export function DlpAssetsFlow({ userName, userId, userAvatar, onBack, initialDat
         })(),
         ...overlayUpdates,
       })),
-      // Fit: the copied key visual starts fitted to the target banner (default zoom / position, like To Do), not at the target's old framing
-      ...(isDesktopId(to)
-        ? { desktopKeyVisualScale: undefined, desktopKeyVisualPosition: undefined }
-        : { keyVisualScale: undefined, keyVisualPosition: undefined }),
+      // A target that already has a key visual keeps its zoom / position, so copying a new image only swaps the
+      // image (and copying text never moves it). A target with no key visual yet starts fitted (default zoom / position).
+      ...(() => {
+        const dst = epForm(to);
+        if (dst.keyVisualUrl || dst.keyVisualFile) return {};
+        return isDesktopId(to)
+          ? { desktopKeyVisualScale: undefined, desktopKeyVisualPosition: undefined }
+          : { keyVisualScale: undefined, keyVisualPosition: undefined };
+      })(),
       keyVisualFile: src.keyVisualFile, // File object: shared, not cloned
     };
   };

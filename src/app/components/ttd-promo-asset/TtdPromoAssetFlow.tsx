@@ -195,6 +195,7 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
 
   // "Copy to…": push one banner's content (headline, discount, labels, logos, key visual) down to any other picked banner(s).
   // Layout stays as it is in each target: key visual scale/position, content scale/position, overlay and logo positions are per banner.
+  // (Key visual scale/position only start fitted when the target had no key visual yet.)
   const copyUpdates = (from: BannerItemId, to: BannerItemId): Partial<BannerFormData> => {
     const src = itemForm(from);
     const overlayColor = isDesktopItem(from) ? src.desktopOverlayColor : src.overlayColor;
@@ -248,10 +249,15 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
         })(),
         ...overlayUpdates,
       })),
-      // Fit: the copied key visual starts fitted to the target banner (default zoom / position)
-      ...(isDesktopItem(to)
-        ? { desktopKeyVisualScale: undefined, desktopKeyVisualPosition: undefined }
-        : { keyVisualScale: undefined, keyVisualPosition: undefined }),
+      // A target that already has a key visual keeps its zoom / position, so copying a new image only swaps the
+      // image (and copying text never moves it). A target with no key visual yet starts fitted (default zoom / position).
+      ...(() => {
+        const dst = itemForm(to);
+        if (dst.keyVisualUrl || dst.keyVisualFile) return {};
+        return isDesktopItem(to)
+          ? { desktopKeyVisualScale: undefined, desktopKeyVisualPosition: undefined }
+          : { keyVisualScale: undefined, keyVisualPosition: undefined };
+      })(),
       keyVisualFile: src.keyVisualFile, // File object: shared, not cloned
     };
   };

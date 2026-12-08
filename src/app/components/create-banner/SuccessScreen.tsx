@@ -512,6 +512,7 @@ export function SuccessScreen({
         showLogo 
         hideControls={true}
         userName={userName} 
+        userAvatar={userAvatar}
         onLogout={handleLogoutAndSave}
       />
 
