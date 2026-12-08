@@ -41,7 +41,7 @@ export function MenuManagementPage(_props: { isSidebarCollapsed?: boolean }) {
     toast.custom((id) => (
       <TiketSnackbar
         id={id}
-        message={`"${MENU_LABELS[item]}" is now ${value ? 'visible to admins only' : 'visible to everyone'}.`}
+        message={`"${MENU_LABELS[item]}" is now ${value ? 'visible to admins only' : `visible to ${item === 'Auto Translate' ? 'whitelisted members' : 'everyone'}`}.`}
       />
     ));
   };
@@ -72,7 +72,7 @@ export function MenuManagementPage(_props: { isSidebarCollapsed?: boolean }) {
           </div>
           <div className="flex shrink-0 items-center gap-3">
             <span className={`text-sm font-semibold ${isOn ? 'text-[#1a9e5f]' : 'text-[#aeb2be]'}`}>
-              {loading ? '—' : (isOn ? 'Visible' : 'Hidden')}
+              {loading ? '—' : !isOn ? 'Hidden' : item !== 'Auto Translate' ? 'Visible' : isAdminOnly ? 'Admins only' : 'Whitelisted members'}
             </span>
             <Switch checked={isOn} disabled={loading} onCheckedChange={(val) => handleToggle(item, val)} />
           </div>
