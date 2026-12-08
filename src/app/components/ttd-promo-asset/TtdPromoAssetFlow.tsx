@@ -8,13 +8,15 @@ import { Header } from '../Header';
 import { supabase } from '../../../utils/supabase/client';
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog';
 import { TiketBreadcrumb, TiketStepper } from '../ui/tiket-ui';
+import { parseReviewNote, type ReviewItemId } from '../../../utils/reviewNote';
+import { MarkThumbs } from '../ReviewMarkup';
 import type { TiketStepItem } from '../ui/tiket-ui';
 import { Checkbox as BaseCheckbox } from '../ui/checkbox';
 import { EditableSliderValue } from '../ui/EditableSliderValue';
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover';
 import { BannerService } from '../../../services/bannerService';
 import { useAccess } from '../../../context/AccessContext';
-import { canExport, canPublish, requiresApproval, WAITING_FOR_APPROVAL_TOOLTIP } from '../../../utils/approvalPolicy';
+import { canExport, canPublish, requiresApproval, classifyEdit, WAITING_FOR_APPROVAL_TOOLTIP } from '../../../utils/approvalPolicy';
 import { AssetService } from '../../../services/assetService';
 import type { Asset } from '../../types/asset';
 import { SingleAssetUploadDialog } from '../assets/SingleAssetUploadDialog';
@@ -113,7 +115,9 @@ interface Props {
   userName: string;
   userId?: string;
   userAvatar?: string;
-  onBack: (message?: string) => void;
+  onBack: (message?: string, destination?: 'approval' | 'reviewed') => void;
+  /** Illustrator "Adjust & approve": edit someone's submitted asset, then save and approve it in one step (no drafts, no auto-save). */
+  reviewMode?: boolean;
   initialData?: BannerFormData; // editing a saved project
   editingId?: string;
   initialSeconds?: number; // active time already spent on this project
@@ -124,7 +128,7 @@ interface Props {
  * Banner 2:1, Banner 3:1, Banner 5:1 (Desktop), Brand Icon.
  * Steps: 1 Select Option → 2 Setup Banners → 3 Summary.
  */
-export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initialData, editingId, initialSeconds = 0 }: Props) {
+export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initialData, editingId, initialSeconds = 0, reviewMode = false }: Props) {
   useEffect(() => {
     startCreationTimer(initialSeconds);
     return () => stopCreationTimer();
@@ -343,7 +347,47 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
   const effectiveStatus = hasUnsavedChanges || !editingId ? 'draft' : (original.record?.status ?? 'draft');
   const publishAllowed = canPublish({ category: 'TTD Promo Asset', status: effectiveStatus }, approvalActor, approvalSettings);
   // A member needs to submit unless the asset is already approved and untouched (then Finish publishes it)
-  const mustSubmit = needsApproval && !publishAllowed;
+  // Editing a published asset: minor changes (copy, small nudges) publish without a new approval, major ones are
+  // submitted. Same rule as the server (classifyEdit), measured against the last version an illustrator reviewed.
+  const [reviewedBaseline, setReviewedBaseline] = useState<any>(undefined);
+  useEffect(() => {
+    const rec = original.record as any;
+    if (!rec || rec.status !== 'published') { setReviewedBaseline(undefined); return; }
+    const reviewed = rec.reviewed_version;
+    if (!reviewed || reviewed === (rec.version || 1)) { setReviewedBaseline(rec.form_data); return; }
+    let alive = true;
+    BannerService.getHistory(rec.id)
+      .then((h) => { if (alive) setReviewedBaseline(h.find((x: any) => x.version === reviewed)?.form_data ?? rec.form_data); })
+      .catch(() => { if (alive) setReviewedBaseline(rec.form_data); });
+    return () => { alive = false; };
+  }, [original.record]);
+  const publishedEdit = (() => {
+    const rec = original.record as any;
+    if (!editingId || rec?.status !== 'published' || !hasUnsavedChanges || reviewedBaseline === undefined) return null;
+    // The form as it would be saved (same shape as saveProject); a newly picked key visual file counts as a new image
+    const ttd: any = {};
+    for (const id of ['banner2x1', 'banner3x1', 'banner5x1'] as const) {
+      if (!picked[id]) continue;
+      const f = itemForm(id);
+      ttd[id] = { ...f, keyVisualFile: undefined, ...(f.keyVisualFile ? { keyVisualUrl: `new upload: ${f.keyVisualFile.name}` } : {}) };
+    }
+    if (picked['vertical-icon']) Object.assign(ttd, { verticalIconUrl: verticalIconUrl || '', verticalIconTheme, verticalIconScale: iconScale, verticalIconOffsetX: iconOffsetX, verticalIconOffsetY: iconOffsetY });
+    return classifyEdit(reviewedBaseline, { ...rec.form_data, ttd });
+  })();
+  const minorEdit = publishedEdit !== null && publishedEdit.level !== 'major';
+  const mustSubmit = needsApproval && !publishAllowed && !minorEdit;
+  // Sent back by an illustrator: show their per-ratio comments on the matching cards
+  const changesRequest = (() => {
+    const rec = original.record as any;
+    if (!rec || rec.status !== 'draft' || rec.approval?.decision !== 'changes_requested') return null;
+    return { by: rec.approval.reviewedByName || 'Illustrator', ...parseReviewNote(rec.approval.note) };
+  })();
+  const reviewComment = (id: ReviewItemId) => changesRequest && (changesRequest.items[id] || changesRequest.marks[id]) ? (
+    <div className="mb-[12px] flex flex-col gap-[6px] rounded-[8px] bg-[#fdecec] px-[12px] py-[8px] text-[13px] leading-[18px] text-[#c62828]">
+      <p><b>{changesRequest.by}:</b> {changesRequest.items[id] || 'see the marks on the banner'}</p>
+      <MarkThumbs marks={changesRequest.marks[id]} />
+    </div>
+  ) : null;
   const exportAllowed = canExport({ category: 'TTD Promo Asset', status: effectiveStatus }, approvalActor, approvalSettings);
   // Summary step downloads — same as DLP Assets: one ZIP with every picked item, or one banner's EN + ID.
   const [zipScaleOpen, setZipScaleOpen] = useState(false);
@@ -383,7 +427,7 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
   };
 
   // silent = auto-save: no navigation, no toasts (errors are thrown to the auto-save hook)
-  const saveProject = async (status: 'draft' | 'published' = 'published', { silent = false, submitForApproval = false }: { silent?: boolean; submitForApproval?: boolean } = {}) => {
+  const saveProject = async (status: 'draft' | 'published' | 'ready_for_approval' = 'published', { silent = false, submitForApproval = false, approveAfter = false }: { silent?: boolean; submitForApproval?: boolean; approveAfter?: boolean } = {}) => {
     if (!silent) {
       (status === 'draft' ? setIsSavingDraft : setIsSaving)(true);
       await autoSave.waitForIdle();
@@ -457,8 +501,9 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
         status,
         product: 'ToDos', // TTD is always the To Do vertical (without it the list falls back to 'Accom')
         form_data: formData,
-        created_by: user.id,
-        creator_name: userDisplay,
+        // Editing someone else's asset (e.g. an illustrator adjusting it) must not take it over: keep the original creator
+        created_by: (original.record as any)?.created_by || user.id,
+        creator_name: (original.record as any)?.creator_name || userDisplay,
         last_edited_by_id: user.id,
         last_edited_by_name: userDisplay,
         image_url_en: thumbUrl,
@@ -479,9 +524,14 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
         setBaseline({ forms: itemFormsKey(swapAll(formsSnapshot)), iconUrl: iconSnapshot });
         return;
       }
+      if (approveAfter) {
+        await BannerService.reviewBanner(id, 'approved', 'Adjusted by the illustrator before approving.');
+        onBack(`${projectName.trim()} adjusted, approved and published`, 'reviewed');
+        return;
+      }
       if (submitForApproval) {
         await BannerService.submitForApproval(id);
-        onBack(`"${projectName.trim()}" submitted for illustrator approval`);
+        onBack(`${projectName.trim()} submitted for illustrator approval`, 'approval');
         return;
       }
       onBack(`"${projectName.trim()}" ${status === 'draft' ? 'saved as draft' : 'saved'}`);
@@ -496,7 +546,7 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
 
   // Auto-save to Drafts: same requirements as the manual Save Draft (project name, name not taken)
   const autoSave = useAutoSaveDraft({
-    enabled: original.canAutoSave && !isSaving && !isSavingDraft && !!projectName.trim() && nameState.status !== 'invalid' && nameState.status !== 'checking',
+    enabled: !reviewMode && original.canAutoSave && !isSaving && !isSavingDraft && !!projectName.trim() && nameState.status !== 'invalid' && nameState.status !== 'checking',
     isDirty: hasUnsavedChanges,
     changeKey: { itemForms, picked, template, verticalIconUrl, verticalIconTheme, iconScale, iconOffsetX, iconOffsetY, nameSuffix },
     save: () => saveProject('draft', { silent: true }),
@@ -507,7 +557,8 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
     autoSave.stop();
     const id = autoSavedNewId || (!editingId && draftExistsRef.current ? draftIdRef.current : undefined);
     if (id) BannerService.deleteBanner(id).catch((err) => console.error('Failed to delete auto-saved draft:', err));
-    if (editingId) { await autoSave.waitForIdle(); await original.restore(); }
+    // Review mode never saved anything, so there is nothing to put back
+    if (editingId && !reviewMode) { await autoSave.waitForIdle(); await original.restore(); }
     onBack();
   };
 
@@ -795,6 +846,11 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
         if (!editors.length && !picked['vertical-icon']) return placeholder('Nothing selected. Go back to Select Option to add an item, or continue.');
         return (
           <div className="flex flex-col gap-[16px]">
+            {changesRequest?.general && (
+              <div className="rounded-[12px] bg-[#fdecec] px-[16px] py-[12px] text-[14px] leading-[20px] text-[#c62828] whitespace-pre-line">
+                <b>{changesRequest.by} requested changes:</b> {changesRequest.general}
+              </div>
+            )}
             {editors.map((id) => (
               <div key={id} data-ttd-card className="bg-white rounded-[12px] shadow-[0px_2px_8px_0px_rgba(48,49,53,0.16)] px-[24px] scroll-mt-[calc(var(--sticky-base,0px)+88px)]" style={{ '--ep-head-top': 'calc(var(--sticky-base, 0px) + 80px)' } as React.CSSProperties}>
                 <div className="sticky top-[var(--ep-head-top)] z-[30] -mx-[24px] px-[24px] h-[56px] bg-white rounded-t-[12px] flex items-center justify-between gap-[12px]">
@@ -825,6 +881,7 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
                     </button>
                   </div>
                 </div>
+                {reviewComment(id)}
                 {!openItem[id] && (
                   <div className="pb-[16px] flex flex-col gap-[12px]">
                     <div className="mx-auto w-full">
@@ -846,6 +903,7 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
             ))}
             {picked['vertical-icon'] && (
               <div className="bg-white rounded-[12px] shadow-[0px_2px_8px_0px_rgba(48,49,53,0.16)] p-[24px]">
+                {reviewComment('vertical-icon')}
                 {iconUploader}
               </div>
             )}
@@ -1034,7 +1092,7 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
           </div>
         </div>
         <div className="flex flex-col gap-[8px] items-start">
-          <TiketBreadcrumb items={[{ label: 'Banners' }, { label: 'TTD Promo Asset', onClick: () => onBack() }, { label: editingId ? 'Edit Project' : 'Create New Project' }]} />
+          <TiketBreadcrumb items={[{ label: 'Banners' }, { label: 'TTD Promo Asset', onClick: () => onBack() }, { label: reviewMode ? 'Adjust & approve' : editingId ? 'Edit Project' : 'Create New Project' }]} />
           <TiketStepper steps={steps} currentStep={index + 1} maxStepReached={maxIndex + 1} onStepClick={(id) => goTo(id - 1)} onBack={stepperBack} />
         </div>
         <div className={current === 'edit' ? 'w-full' : 'bg-white rounded-[12px] shadow-[0px_2px_8px_0px_rgba(48,49,53,0.16)] w-full p-[24px] min-h-[400px]'}>
@@ -1049,7 +1107,7 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
             >
               Cancel
             </button>
-            <button
+            {!reviewMode && <button
               type="button"
               disabled={isSaving || isSavingDraft || nameState.status === 'checking' || !projectName.trim()}
               onClick={async () => {
@@ -1059,7 +1117,7 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
               className="h-[52px] px-[24px] bg-[#e7f2ff] rounded-[8px] text-[18px] font-bold text-[#007bff] hover:bg-[#d1e6ff] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSavingDraft ? 'Saving...' : 'Save Draft'}
-            </button>
+            </button>}
             <AutoSaveIndicator status={autoSave.status} lastSavedAt={autoSave.lastSavedAt} />
           </div>
           <div className="flex items-center gap-4">
@@ -1071,14 +1129,29 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
               disabled={isSaving || isSavingDraft || nameState.status === 'checking' || (current === 'select' && (!anyPicked || !projectName.trim()))}
               onClick={async () => {
                 if (current === 'select' && !(await validateName(projectName))) return;
-                if (isLast) { if (mustSubmit) await saveProject('draft', { submitForApproval: true }); else await saveProject('published'); } else goTo(index + 1);
+                if (isLast) {
+                  if (reviewMode) await saveProject('ready_for_approval', { approveAfter: true });
+                  else if (mustSubmit) await saveProject('draft', { submitForApproval: true });
+                  else await saveProject('published');
+                } else goTo(index + 1);
               }}
               className="h-[52px] min-w-[140px] px-6 bg-[#007BFF] rounded-[8px] text-[18px] font-bold text-white hover:bg-[#0064D2] disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {isSaving ? 'Saving...' : (isLast ? (mustSubmit ? 'Submit for approval' : 'Finish') : 'Next')}
+              {isSaving ? 'Saving...' : (isLast ? (reviewMode ? 'Approve & publish' : mustSubmit ? 'Submit for approval' : 'Finish') : 'Next')}
             </button>
           </div>
         </div>
+        {/* Editing a published asset as a member: say up front whether this needs a new approval (centred under the buttons) */}
+        {needsApproval && !reviewMode && publishedEdit && (
+          <p
+            className={`mx-auto max-w-[900px] text-center text-[14px] leading-[20px] font-bold ${minorEdit ? 'text-[#12804a]' : 'text-[#b25e00]'}`}
+            title={[...publishedEdit.major, ...publishedEdit.minor].join('\n')}
+          >
+            {minorEdit
+              ? 'Minor change: publishes without a new approval'
+              : `Needs illustrator approval: ${publishedEdit.major.slice(0, 3).join(' · ')}${publishedEdit.major.length > 3 ? ` (+${publishedEdit.major.length - 3} more)` : ''}`}
+          </p>
+        )}
       </div>
 
       {isExitModalOpen && (

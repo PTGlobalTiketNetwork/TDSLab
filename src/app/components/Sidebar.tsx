@@ -21,6 +21,12 @@ interface SidebarProps {
   onToggleCollapse?: (collapsed: boolean) => void;
   onLogout?: () => void;
   draftCount?: number;
+  /** Approval items that need me (to review + approved, ready to publish) */
+  approvalCount?: number;
+  /** Approval switched on for a category, or I have items in the approval flow */
+  showApproval?: boolean;
+  /** "Review" for admins / illustrators, otherwise "My submissions" */
+  approvalLabel?: string;
   activeItem?: string;
   onSelectItem?: (item: string) => void;
   bannerCounts?: Record<string, number>;
@@ -183,6 +189,9 @@ export function Sidebar({
   onToggleCollapse, 
   onLogout,
   draftCount = 0,
+  approvalCount = 0,
+  showApproval = false,
+  approvalLabel = 'Approval',
   activeItem = 'Promo Banner',
   onSelectItem,
   bannerCounts = {},
@@ -289,12 +298,22 @@ export function Sidebar({
         </div>
 
         {/* Drafts */}
-        {!isCollapsed && draftCount > 0 && (
+        {!isCollapsed && (draftCount > 0 || activeItem === 'Drafts') && (
            <SubMenuItem 
              label="Drafts" 
              isActive={activeItem === 'Drafts'} 
              onClick={() => onSelectItem?.('Drafts')}
              count={draftCount}
+           />
+        )}
+
+        {/* Approval (illustrator approval flow) */}
+        {!isCollapsed && (showApproval || activeItem === 'Approval') && (
+           <SubMenuItem
+             label={approvalLabel}
+             isActive={activeItem === 'Approval'}
+             onClick={() => onSelectItem?.('Approval')}
+             count={approvalCount}
            />
         )}
 

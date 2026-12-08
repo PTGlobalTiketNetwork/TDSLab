@@ -16,6 +16,8 @@ export interface OffscreenBannerRendererHandle {
   downloadBanner: (banner: Banner, scaleFactor: number, lang?: 'en' | 'id') => Promise<void>;
   /** Capture the current EN banner composition for handoff to another tool. */
   captureBannerForResize: (banner: Banner) => Promise<Blob>;
+  /** Renders one formData (e.g. a single TTD ratio) and returns its EN + ID images as PNG blobs. */
+  captureFormDataImages: (formData: BannerFormData, scaleFactor?: number) => Promise<{ en: Blob; id: Blob }>;
   /** DLP Assets: render every sub-banner's EN + ID and bundle them into one ZIP download. */
   downloadDlpZip: (params: { projectName: string; zipName?: string; scaleFactor: number; banners: DlpZipBannerSpec[]; extraFiles?: () => Promise<{ path: string; blob: Blob }[]> }) => Promise<void>;
 }
@@ -347,7 +349,17 @@ export const OffscreenBannerRenderer = forwardRef<OffscreenBannerRendererHandle>
     }
   }, [captureFormDataPair]);
 
-  useImperativeHandle(ref, () => ({ downloadBanner, captureBannerForResize, downloadDlpZip }), [downloadBanner, captureBannerForResize, downloadDlpZip]);
+  const captureFormDataImages = useCallback(async (formData: BannerFormData, scaleFactor = 2) => {
+    try {
+      return await captureFormDataPair(formData, scaleFactor, await getBase64FontCSS());
+    } finally {
+      setRenderState(null);
+      resolveRenderRef.current = null;
+      await waitForRenderStable();
+    }
+  }, [captureFormDataPair]);
+
+  useImperativeHandle(ref, () => ({ downloadBanner, captureBannerForResize, captureFormDataImages, downloadDlpZip }), [downloadBanner, captureBannerForResize, captureFormDataImages, downloadDlpZip]);
 
   return renderState
     ? createPortal(

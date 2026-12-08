@@ -2,12 +2,13 @@ import { projectId } from '../../utils/supabase/info';
 
 const SERVER_URL = `https://${projectId}.supabase.co/functions/v1/make-server-67753e13`;
 
-export type NotificationType = 'approval_requested' | 'approved' | 'changes_requested';
+export type NotificationType = 'approval_requested' | 'approved' | 'changes_requested' | 'copy_edited' | 'minor_change';
 export type AppNotification = {
   key: string;
   type: NotificationType;
   bannerId: string;
   bannerName: string;
+  category?: string;
   actorName: string;
   note?: string;
   read: boolean;

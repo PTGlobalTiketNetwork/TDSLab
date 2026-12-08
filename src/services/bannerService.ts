@@ -293,6 +293,20 @@ export const BannerService = {
     return response.json();
   },
 
+  /** Illustrator "Looks good" on minor changes published without approval */
+  async ackChanges(id: string): Promise<any> {
+    const response = await fetchWithRetry(`${SERVER_URL}/banners/${id}/ack-changes`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${await getAuthToken()}`, 'Content-Type': 'application/json' },
+    });
+    if (!response.ok) {
+      let errMessage = `Server error ${response.status}`;
+      try { const err = await response.json(); errMessage = err.error || errMessage; } catch {}
+      throw new Error(errMessage);
+    }
+    return response.json();
+  },
+
   async reviewBanner(id: string, decision: 'approved' | 'changes_requested', note?: string): Promise<any> {
     const response = await fetchWithRetry(`${SERVER_URL}/banners/${id}/review`, {
       method: 'POST',
@@ -464,7 +478,8 @@ export const BannerService = {
         return [];
       }
 
-      return hideTestData(await response.json() as any[]);
+      // Home > Recent Activity never shows test (Dev mode) activity, not even to people in Dev mode
+      return (await response.json() as any[]).filter((a) => !a.is_test);
     } catch (error) {
       console.error('Failed to fetch activities:', error);
       return [];

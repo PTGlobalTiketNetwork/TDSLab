@@ -66,6 +66,9 @@ export interface Banner {
   lastEditedByName?: string;
   isSyncing?: boolean;
   approval?: BannerApproval;
+  /** Server-owned: the version an illustrator last reviewed, and the minor changes published since (To review > Changes) */
+  reviewed_version?: number;
+  unreviewed_changes?: { version: number; byId?: string; byName: string; at: string; changes: string[] }[];
   /** Created from a dev build: hidden from live lists and always excluded from Analytics. */
   is_test?: boolean;
 }

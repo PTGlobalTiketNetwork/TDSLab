@@ -335,6 +335,25 @@ async function notify(userId: string, payload: Record<string, unknown>) {
   const id = crypto.randomUUID();
   const key = `${NOTIF_PREFIX}${userId}:${createdAt}:${id}`;
   await kv.set(key, { ...payload, key, userId, read: false, createdAt });
+  await pingNotifications(userId);
+}
+
+// Realtime "ping" so the user's bell refreshes at once instead of at its next 30s poll. The message carries no
+// content (broadcast channels are readable with the public anon key): the bell then fetches through the
+// authenticated GET /notifications. A failed ping only means the bell waits for its poll.
+async function pingNotifications(userId: string) {
+  try {
+    const url = Deno.env.get("SUPABASE_URL");
+    const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!url || !key) return;
+    await fetch(`${url}/realtime/v1/api/broadcast`, {
+      method: "POST",
+      headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: [{ topic: `notify:${userId}`, event: "new", payload: {} }] }),
+    });
+  } catch (err) {
+    console.warn("Notification ping failed:", err);
+  }
 }
 
 app.get(`${ROUTE_PREFIX}/settings/approval`, async (c) => {
@@ -425,6 +444,26 @@ app.post(`${ROUTE_PREFIX}/banners/:id/submit-approval`, async (c) => {
   }
 });
 
+// Illustrator "Looks good" on minor changes published without approval: the current version becomes the reviewed one.
+app.post(`${ROUTE_PREFIX}/banners/:id/ack-changes`, async (c) => {
+  try {
+    const user = await getAuthenticatedUser(c);
+    if (!user) return c.json({ error: "Authentication required" }, 401);
+    const member = await getAccessMember(user);
+    const id = c.req.param("id");
+    const banner = await kv.get(`banner:${id}`);
+    if (!banner) return c.json({ error: "Banner not found" }, 404);
+    if (!isIllustratorFor(member, banner.category)) return c.json({ error: "Illustrator access for this category is required" }, 403);
+    banner.reviewed_version = banner.version || 1;
+    delete banner.unreviewed_changes;
+    await kv.set(`banner:${id}`, banner);
+    return c.json(banner);
+  } catch (err) {
+    console.error("Error acknowledging changes:", err);
+    return c.json({ error: "Failed to mark changes as reviewed" }, 500);
+  }
+});
+
 app.post(`${ROUTE_PREFIX}/banners/:id/review`, async (c) => {
   try {
     const user = await getAuthenticatedUser(c);
@@ -443,17 +482,27 @@ app.post(`${ROUTE_PREFIX}/banners/:id/review`, async (c) => {
     if (banner.status !== "ready_for_approval") return c.json({ error: `Banner is not waiting for approval (current status: ${banner.status})` }, 409);
     const now = new Date().toISOString();
     const reviewerName = user.user_metadata?.name || user.email || "Unknown";
-    banner.status = decision === "approved" ? "approved" : "draft";
+    // Approved = published straight away (it shows in its category list); changes requested = back to draft
+    banner.status = decision === "approved" ? "published" : "draft";
+    if (decision === "approved") { delete banner.unreviewed_changes; delete banner.copy_edit; }
     banner.approval = {
       ...(banner.approval || {}), reviewedById: user.id, reviewedByName: reviewerName, reviewedAt: now,
       decision, ...(trimmedNote ? { note: trimmedNote } : {}),
     };
     banner.updatedAt = now;
+    let publishAction: "published" | "edited" | null = null;
+    if (decision === "approved") {
+      // Same versioning as PUT /banners: the first publish stays v1, a re-approved banner that was published before is a new version
+      const priorHistory = await kv.getByPrefix(`banner_history:${id}:`);
+      if (priorHistory.length === 0) { banner.version = banner.version || 1; publishAction = "published"; }
+      else { banner.version = (banner.version || 1) + 1; publishAction = "edited"; }
+      banner.reviewed_version = banner.version;
+    }
     await kv.set(`banner:${id}`, banner);
     const submitterId = banner.approval?.submittedById;
     if (submitterId && submitterId !== user.id) {
       await notify(submitterId, {
-        type: decision, bannerId: id, bannerName: banner.name, actorName: reviewerName, ...(trimmedNote ? { note: trimmedNote } : {}),
+        type: decision, bannerId: id, bannerName: banner.name, category: banner.category, actorName: reviewerName, ...(trimmedNote ? { note: trimmedNote } : {}),
       });
     }
     await kv.set(`activity:${now}:${id}`, {
@@ -461,6 +510,15 @@ app.post(`${ROUTE_PREFIX}/banners/:id/review`, async (c) => {
       action: decision === "approved" ? "approved" : "changes_requested", version: banner.version || 1, timestamp: now,
       banner_id: id, category: banner.category, ...(banner.is_test ? { is_test: true } : {}),
     });
+    if (publishAction) {
+      // Publish activity is the submitter's (it is their banner), one ms later so it sorts after "approved"
+      const at = new Date(Date.parse(now) + 1).toISOString();
+      await kv.set(`activity:${at}:${id}`, {
+        user_id: banner.created_by, user_name: banner.creator_name || "Unknown", user_avatar: null, target_name: banner.name, target_type: "banner",
+        action: publishAction, version: banner.version, timestamp: at,
+        banner_id: id, category: banner.category, ...(banner.is_test ? { is_test: true } : {}),
+      });
+    }
     return c.json(banner);
   } catch (err) {
     console.error("Error reviewing banner:", err);
@@ -471,6 +529,101 @@ app.post(`${ROUTE_PREFIX}/banners/:id/review`, async (c) => {
 // Returns a 403 Response when `actor` may not store `incoming` over `stored` under the approval rules, else null.
 // Also rewrites `incoming.status`/`incoming.approval` so the approval state can only change through the
 // submit-approval / review endpoints (or by editing an approved banner, which sends it back to draft).
+
+// ---- Minor vs major edits of an approved, published asset ----
+// KEEP IDENTICAL in src/utils/approvalPolicy.ts and supabase/functions/server/index.tsx.
+// Compared against the LAST REVIEWED version (so small changes can't add up unnoticed):
+// - ignored (not the illustrator's business): project name, T&C, logos / brand icon;
+// - minor (publishes straight away, listed in To review > Changes): copy and benefit text, font size within ±15%,
+//   key visual nudges (position ±5, scale ±10, rotation ±5°);
+// - major (needs a new approval): everything else (template, colours, background, key visual image, elements on/off,
+//   bigger moves, added/removed ratios). Unknown fields are major until listed here.
+const COPY_FIELDS = [
+  "headline", "subHeadline", "secondHeadline", "ctaText",
+  "prefixType", "mainBenefitPrefix", "customPrefixText",
+  "discountType", "customCurrency", "discountAmount", "unit",
+  "secondPrefixType", "secondBenefitPrefix", "secondCustomPrefixText", "secondDiscountType", "secondCustomCurrency", "secondDiscountAmount", "secondDiscountUnit",
+  "labelDiscountText", "additionalLabelText",
+  "mainBenefitValue", "mainBenefitUnit", "secondaryBenefit", "additionalBadgeText",
+];
+const FIELD_LABEL: Record<string, string> = {
+  headline: "Headline", subHeadline: "Sub-headline", secondHeadline: "Headline 2", ctaText: "CTA",
+  prefixType: "Nudge", mainBenefitPrefix: "Nudge text", customPrefixText: "Custom nudge",
+  discountType: "Currency", customCurrency: "Currency", discountAmount: "Benefit", unit: "Unit",
+  secondPrefixType: "2nd nudge", secondBenefitPrefix: "2nd nudge text", secondCustomPrefixText: "2nd custom nudge",
+  secondDiscountType: "2nd currency", secondCustomCurrency: "2nd currency", secondDiscountAmount: "2nd benefit", secondDiscountUnit: "2nd unit",
+  labelDiscountText: "Perks", additionalLabelText: "Label",
+  keyVisualScale: "Key visual scale", keyVisualRotation: "Key visual rotation", keyVisualPosition: "Key visual position",
+  keyVisualUrl: "Key visual image", ttdTemplate: "Template",
+};
+// "headlineFontSize" -> "Headline font size"
+const humanize = (key: string) => key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase()).replace(/ ([A-Z])/g, (_, c) => ` ${c.toLowerCase()}`);
+const EDIT_ITEM_LABEL: Record<string, string> = { banner2x1: "2:1", banner3x1: "3:1", banner5x1: "5:1" };
+// Absolute tolerances for key visual nudges
+const NUDGE_LIMIT: Record<string, number> = { keyVisualScale: 10, keyVisualRotation: 5, x: 5, y: 5 };
+const FONT_SIZE_TOLERANCE = 0.15;
+
+const editStableStringify = (v: any): string => {
+  if (v === undefined) return "undefined";
+  if (v === null || typeof v !== "object") return JSON.stringify(v);
+  if (Array.isArray(v)) return `[${v.map(editStableStringify).join(",")}]`;
+  return `{${Object.keys(v).filter((k) => v[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${editStableStringify(v[k])}`).join(",")}}`;
+};
+/** path -> leaf value (arrays are leaves) */
+function flattenForm(value: any, path: string[] = [], out: Map<string, { path: string[]; value: any }> = new Map()) {
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    for (const k of Object.keys(value)) flattenForm(value[k], [...path, k], out);
+  } else if (value !== undefined) {
+    out.set(path.join("."), { path, value });
+  }
+  return out;
+}
+const isIgnoredPath = (path: string[]) => path.some((seg) =>
+  seg === "bannerName" || seg === "settingsVersion" || seg === "keyVisualFile" ||
+  /logo/i.test(seg) || /^terms/i.test(seg) || /^verticalIcon/.test(seg) || seg === "partnerLogos");
+const show = (v: any) => (v === undefined || v === null || v === "" ? "-" : typeof v === "object" ? editStableStringify(v) : String(v));
+
+type EditLevel = "none" | "minor" | "major";
+/** Classify the change from `before` to `after` (two form_data objects) and list it in plain words. */
+function classifyEdit(before: any, after: any): { level: EditLevel; minor: string[]; major: string[] } {
+  const a = flattenForm(before || {}), b = flattenForm(after || {});
+  const minor: string[] = [], major: string[] = [];
+  // A ratio added to / removed from the set is one major change (not a line per field)
+  const wholeItems = Object.keys(EDIT_ITEM_LABEL).filter((id) => Boolean(before?.ttd?.[id]) !== Boolean(after?.ttd?.[id]));
+  for (const id of wholeItems) major.push(`${EDIT_ITEM_LABEL[id]} ${after?.ttd?.[id] ? "added" : "removed"}`);
+  for (const key of new Set([...a.keys(), ...b.keys()])) {
+    const from = a.get(key), to = b.get(key);
+    if (editStableStringify(from?.value) === editStableStringify(to?.value)) continue;
+    const path = (from || to)!.path;
+    if (isIgnoredPath(path)) continue;
+    if (path[0] === "ttd" && wholeItems.includes(path[1])) continue;
+    const itemIdx = path.findIndex((s) => s in EDIT_ITEM_LABEL);
+    const item = itemIdx >= 0 ? `${EDIT_ITEM_LABEL[path[itemIdx]]} ` : "";
+    const langIdx = path.indexOf("content");
+    const lang = langIdx >= 0 && path[langIdx + 1] ? `${path[langIdx + 1].toUpperCase()} ` : "";
+    const field = path[path.length - 1];
+    const parent = path[path.length - 2];
+    const label = FIELD_LABEL[field] || FIELD_LABEL[parent] || humanize(field);
+    const line = `${item}${lang}${label}: ${show(from?.value)} → ${show(to?.value)}`;
+    const num = (v: any) => (typeof v === "number" ? v : NaN);
+    const x = num(from?.value), y = num(to?.value);
+    if (langIdx >= 0 && COPY_FIELDS.includes(field)) { minor.push(line); continue; }
+    if (path.some((s) => /FontSize/.test(s)) && !isNaN(x) && !isNaN(y) && Math.abs(y - x) <= Math.abs(x) * FONT_SIZE_TOLERANCE) { minor.push(line); continue; }
+    const limit = field in NUDGE_LIMIT && (field === "x" || field === "y" ? parent === "keyVisualPosition" : true) ? NUDGE_LIMIT[field] : undefined;
+    if (limit !== undefined && !isNaN(x) && !isNaN(y) && Math.abs(y - x) <= limit) { minor.push(line); continue; }
+    major.push(line);
+  }
+  return { level: major.length ? "major" : minor.length ? "minor" : "none", minor, major };
+}
+
+/** form_data of the last version an illustrator reviewed (approved, published themselves or marked "Looks good"). */
+async function reviewedFormData(stored: any): Promise<any> {
+  const reviewed = stored?.reviewed_version;
+  if (!reviewed || reviewed === (stored.version || 1)) return stored?.form_data;
+  const snapshot = await kv.get(`banner_history:${stored.id}:${reviewed}`);
+  return snapshot?.form_data ?? stored?.form_data;
+}
+
 async function enforceApprovalOnSave(c: any, incoming: any, stored: any | null): Promise<Response | null> {
   const category = incoming.category || stored?.category;
   const settings = await getApprovalSettings();
@@ -480,12 +633,21 @@ async function enforceApprovalOnSave(c: any, incoming: any, stored: any | null):
   const gated = actorRequiresApproval(settings, category, member);
   const storedStatus = stored?.status;
 
-  // The approval record is server-owned.
+  // The approval record and the review markers are server-owned.
   if (stored?.approval) incoming.approval = stored.approval; else delete incoming.approval;
-
-  if (!gated) return null; // admins / illustrators skip the gate
+  if (stored?.reviewed_version) incoming.reviewed_version = stored.reviewed_version; else delete incoming.reviewed_version;
+  if (stored?.unreviewed_changes) incoming.unreviewed_changes = stored.unreviewed_changes; else delete incoming.unreviewed_changes;
+  delete incoming.copy_edit; // replaced by unreviewed_changes
+  delete incoming.__change_notice;
+  delete incoming.__reviewed_publish;
 
   const formChanged = !stored || JSON.stringify(stored.form_data ?? null) !== JSON.stringify(incoming.form_data ?? null);
+
+  if (!gated) {
+    // An admin / illustrator publishing a content change has looked at it: it becomes the reviewed version
+    if (incoming.status === "published" && formChanged) { delete incoming.unreviewed_changes; incoming.__reviewed_publish = true; }
+    return null; // admins / illustrators skip the gate
+  }
 
   if (["ready_for_approval", "approved"].includes(incoming.status) && incoming.status !== storedStatus) {
     return c.json({ error: "Status can only change through submit-approval / review" }, 403);
@@ -497,7 +659,26 @@ async function enforceApprovalOnSave(c: any, incoming: any, stored: any | null):
   }
   if (incoming.status === "published") {
     const metaOnlyEdit = storedStatus === "published" && !formChanged;
-    if (storedStatus !== "approved" && !metaOnlyEdit) {
+    let minorEdit = false;
+    if (storedStatus === "published" && formChanged) {
+      // Measured against the last REVIEWED version, so small changes can't add up unnoticed
+      const vsReviewed = classifyEdit(await reviewedFormData(stored), incoming.form_data);
+      if (vsReviewed.level === "major") {
+        return c.json({ error: `Needs illustrator approval: ${vsReviewed.major.slice(0, 3).join("; ")}` }, 403);
+      }
+      minorEdit = true;
+      // Listed for the illustrators (To review > Changes): what changed in this version
+      const vsPrevious = classifyEdit(stored.form_data, incoming.form_data);
+      const changes = [...vsPrevious.minor, ...vsPrevious.major];
+      if (changes.length) {
+        const byName = user?.user_metadata?.name || user?.email || "Unknown";
+        incoming.unreviewed_changes = [...(incoming.unreviewed_changes || []), {
+          version: (stored.version || 1) + 1, byId: user?.id, byName, at: new Date().toISOString(), changes,
+        }];
+        incoming.__change_notice = { byId: user?.id, byName, changes }; // read and removed by the route, never stored
+      }
+    }
+    if (storedStatus !== "approved" && !metaOnlyEdit && !minorEdit) {
       return c.json({ error: "Illustrator approval is required before publishing" }, 403);
     }
   }
@@ -540,6 +721,8 @@ app.post(`${ROUTE_PREFIX}/banners`, async (c) => {
     }
     const denied = await enforceApprovalOnSave(c, banner, existing || null);
     if (denied) return denied;
+    delete banner.__change_notice;
+    delete banner.__reviewed_publish;
 
     // Save to KV
     // Key format: banner:{id}
@@ -650,6 +833,10 @@ app.put(`${ROUTE_PREFIX}/banners/:id`, async (c) => {
     // Approval gate (TTD Promo Asset): may rewrite banner.status / banner.approval, or reject with 403.
     const denied = await enforceApprovalOnSave(c, banner, oldBanner || null);
     if (denied) return denied;
+    const changeNotice = banner.__change_notice as { byId?: string; byName: string; changes: string[] } | undefined;
+    const reviewedPublish = Boolean(banner.__reviewed_publish);
+    delete banner.__change_notice;
+    delete banner.__reviewed_publish;
 
     const isPublishing = banner.status === 'published';
     
@@ -665,7 +852,7 @@ app.put(`${ROUTE_PREFIX}/banners/:id`, async (c) => {
         // published version to keep, so it stays at its current version (v1) with no history snapshot and counts as "published".
         // The draft is not a version; version 2 only appears when a published banner is edited and published again.
         const priorHistory = oldBanner ? await kv.getByPrefix(`banner_history:${id}:`) : [];
-        const isFirstPublish = !banner.restore_note && (!oldBanner || (oldBanner.status === 'draft' && priorHistory.length === 0));
+        const isFirstPublish = !banner.restore_note && (!oldBanner || (['draft', 'ready_for_approval', 'approved'].includes(oldBanner.status) && priorHistory.length === 0));
 
         if (isFirstPublish) {
             banner.version = currentVer;
@@ -718,8 +905,20 @@ app.put(`${ROUTE_PREFIX}/banners/:id`, async (c) => {
         // Ensure version stays same as current (or 1 if new)
         banner.version = currentVer;
     }
+    // An admin / illustrator published it: this version is the reviewed one from now on
+    if (reviewedPublish) banner.reviewed_version = banner.version;
     
     await kv.set(`banner:${id}`, banner);
+
+    if (changeNotice) {
+      // FYI to the category's illustrators: a member published a minor change without a review
+      const members = await kv.getByPrefix(ACCESS_PREFIX) as AccessMember[];
+      const illustrators = members.filter((m) => isIllustratorFor(m, banner.category) && m.userId !== changeNotice.byId);
+      await Promise.all(illustrators.map((m) => notify(m.userId, {
+        type: "minor_change", bannerId: id, bannerName: banner.name, category: banner.category, actorName: changeNotice.byName,
+        note: changeNotice.changes.join("\n"),
+      })));
+    }
     
     // 6. LOG ACTIVITY (only for published actions)
     if (actionType && isPublishing) {

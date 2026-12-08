@@ -7,7 +7,7 @@ import RevIcSave from '../../imports/RevIcSave';
 import { useRef, useState, useEffect, useLayoutEffect, type RefObject } from 'react';
 import { toPng } from 'html-to-image';
 import { toast } from 'sonner';
-import { ChevronDown, Maximize2, Loader2, Check, Sparkles, Eye, RotateCcw, Edit2, X, Save, Copy, Download, Trash2, FileDown, Send } from 'lucide-react';
+import { ChevronDown, Maximize2, Loader2, Check, Sparkles, Eye, RotateCcw, Edit2, X, Save, Copy, Download, Trash2, FileDown } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { Lightbox } from './Lightbox';
@@ -486,7 +486,9 @@ export function InspectorPanel({
                 onClick={() => onBulkPublish?.(selectedBanners)}
                 className="w-full h-[40px] px-4 flex items-center gap-3 rounded-[8px] text-[14px] font-medium text-[#303135] bg-[#f0f1f5] hover:bg-[#e4e5ea] transition-colors"
               >
-                <Send className="size-4" />
+                <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
+                </svg>
                 Publish Drafts
               </button>
             )}
@@ -1418,7 +1420,11 @@ export function InspectorPanel({
                 title="Submit for illustrator approval"
               >
                 <div className="size-[24px] text-[#4D4F56] flex items-center justify-center">
-                   {isSubmittingApproval ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}
+                   {isSubmittingApproval ? <Loader2 className="w-5 h-5 animate-spin" /> : (
+                     <svg className="block size-[22px]" viewBox="0 0 24 24" fill="#4D4F56" aria-hidden="true">
+                       <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
+                     </svg>
+                   )}
                 </div>
                 <span className="font-semibold leading-[16px] text-[#71747d] text-[12px] text-center">
                   {isSubmittingApproval ? 'Sending...' : 'Submit'}

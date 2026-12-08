@@ -34,6 +34,9 @@ interface MainContentProps {
   templateFilter?: string[];
   onTemplateFilterChange?: (filter: string[]) => void;
   templateOptions?: string[];
+  categoryFilter?: string[];
+  onCategoryFilterChange?: (filter: string[]) => void;
+  categoryOptions?: string[];
   onEditBanner?: (banner: Banner) => void;
   onRenameBanner?: (banner: Banner) => void;
   onResizeBanner?: (banner: Banner) => void;
@@ -75,6 +78,9 @@ export function MainContent({
   templateFilter,
   onTemplateFilterChange,
   templateOptions,
+  categoryFilter,
+  onCategoryFilterChange,
+  categoryOptions,
   onEditBanner,
   onResizeBanner,
   onDuplicateBanner,
@@ -193,6 +199,9 @@ export function MainContent({
         templateFilter={templateFilter}
         onTemplateFilterChange={onTemplateFilterChange}
         templateOptions={templateOptions}
+        categoryFilter={categoryFilter}
+        onCategoryFilterChange={onCategoryFilterChange}
+        categoryOptions={categoryOptions}
       />
       </ListToolbar>
 
