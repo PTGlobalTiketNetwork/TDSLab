@@ -1,383 +1,268 @@
-# Perubahan
+# TDS Lab v2 — Changes / Perubahan
 
-Rangkuman buat diskusi. Semua PR dibuat oleh **yojdottix** dan sudah **merged** ke `main` (26–29 Nov 2026).
+Internal summary of TDS Lab **version 2** (PR #11–#29), PR by PR, in English and Indonesian. Paste it into Claude as context for a personal update.
+Rangkuman internal TDS Lab **versi 2** (PR #11–#29) per PR, dalam bahasa Inggris dan Indonesia. Bisa ditempel ke Claude sebagai konteks untuk update pribadi.
 
-> **PR #13 tidak ada** di repo `PTGlobalTiketNetwork/TDSLab` (nomor itu tidak terpakai sebagai PR maupun issue), jadi tidak masuk rangkuman ini.
+All PRs are merged into `main` of `PTGlobalTiketNetwork/TDSLab` (26 Nov – 8 Dec 2026). PR #13 does not exist.
+Semua PR sudah merged ke `main` `PTGlobalTiketNetwork/TDSLab` (26 Nov – 8 Des 2026). PR #13 tidak ada.
 
-| PR | Judul | Branch | File | Merged |
-| --- | --- | --- | --- | --- |
-| #11 | Unify DLP/Promo/Entry Point list, editor and preview UX | `DLP-Header-Feature` | 66 | 27 Nov 2026 |
-| #12 | Fix Menu Management page UI: centering, layout, and switch color | `menu-management-fix-ui` | 9 | 27 Nov 2026 |
-| #14 | TTD Promo Asset flow + shared banner editor polish | `TTD-Promo-Assets` | 38 | 27 Nov 2026 |
-| #15 | TTD polaroid Highlight templates and editor polish | `feat/ttd-polaroid-templates` | 20 | 27 Nov 2026 |
-| #16 | Banner editor polish: auto-save drafts, To Do vouchers, voucher badge, overlay solid mode | `fix-nudge-type-grouping` | 35 | 28 Nov 2026 |
-| #18 | Fix TTD Promo photo drag-to-reorder not working | `fix-polaroid-photo-drag-reorder` | 1 | 28 Nov 2026 |
-| #19 | Fix empty gap after rich text headline formatting | `fix-richtext-trailing-newline-gap` | 5 | 28 Nov 2026 |
-| #20 | Fix custom nudge text off-center vertically | `fix-custom-nudge-vertical-centering` | 1 | 28 Nov 2026 |
-| #21 | Floating voucher decorations for TTD gradient template | `feat/todo-gradient-voucher-float` | 5 | 29 Nov 2026 |
-| #22 | First publish stays v1, and Version Comparison works for TTD/DLP | `fix/draft-first-publish-version-and-compare-preview` | 3 | 29 Nov 2026 |
-| #23 | Auto-append @tiket.com on login/sign up, Projects wording in Analytics | `feat/login-page-auto-tiket` | 4 | 29 Nov 2026 |
-
----
-
-# PR #11 — DLP Assets + list/editor jadi seragam
-
-## Intinya
-
-1. **Menu baru: DLP Assets** — satu project berisi DLP Header (Mobile 1:1/3:4 + Desktop 4:1) dan Entry Point Banner (2:1, 3:4, 5:1), dengan stepper sendiri, bisa disimpan, diedit lagi, dan di-download sebagai ZIP.
-2. **Menu baru: Analytics (admin saja)** — hasil pembuatan banner per minggu / bulan / tahun / semester / rentang bebas, bisa difilter per creator.
-3. **Tracker waktu pembuatan** — mencatat waktu aktif saat bikin banner, dipakai untuk hitung jam hemat di Analytics.
-4. **Banner Desktop 5:1 (baru)** — bisa dibuat sendiri, atau ditambahkan ke banner 2:1 lewat "Add desktop version?".
-5. **Halaman list seragam** — toolbar, pagination, dan segmented control yang sama di Logo Assets, Promo Banner, Product Entry Point, DLP Assets, dan Drafts.
-6. **Sticky bar konsisten** — shadow baru muncul saat benar-benar menempel, dan lebar bar sampai ke tepi.
-7. **Product Entry Point disamakan** — penamaan (vertical dulu, ada prefix) dan ukuran preview sama dengan Promo Banner/DLP.
-8. **Layout 2:1 & 3:4 lebih fleksibel** — skala/posisi konten, 2 diskon, mata uang & satuan bebas, overlay 2 lapis, geser/resize langsung di preview.
-
-## Sedikit lebih detail
-
-**DLP Assets**
-- Langkah: Select Option → Setup DLP Header → Entry Point Banner → Summary. Langkah yang tidak dipilih hilang dari stepper.
-- Project Name wajib dan tidak boleh kembar di DLP Assets; nama diawali prefix vertical ("General - …").
-- Entry Point Banner: satu accordion per ukuran, form dan preview sama dengan Promo Banner. Ada "Copy content from" untuk menyalin teks, key visual, dan logo dari ukuran lain.
-- Summary: preview semua banner + **Download as ZIP** (pilih 1x / 1.5x / 2x / 3x), atau download per banner (EN + ID).
-- Panel kanan di list punya switcher Mobile / Desktop untuk preview header.
-
-**Analytics & tracker**
-- Kartu: banners created, assets delivered (EN + ID dihitung terpisah), estimated hours saved, avg time in tool, published.
-- Grafik tren, rincian per kategori / vertical / ratio, tabel per creator, plus kalimat ringkasan siap copy.
-- Waktu dihitung hanya saat tab terlihat dan ada aktivitas dalam 60 detik terakhir.
-- **Rumus "Estimated hours saved"** (per banner dalam rentang yang dipilih, lalu dijumlah):
-  ```
-  estimasi manual per banner (menit, default 30, bisa diubah di halaman Analytics)
-    − waktu aktual di tool (menit)
-  = menit hemat (0 kalau hasilnya negatif, biar banner yang makan waktu lebih lama tidak mengurangi total)
-  ```
-  Dijumlah untuk semua banner di rentang itu, lalu dibagi 60 untuk jadi jam. "Estimasi manual" adalah angka yang kamu set sendiri (anggapan lama bikin manual tanpa tool); bukan diukur, murni asumsi pembanding.
-- **"Waktu aktual di tool"** per banner datang dari `creationTimer` (`utils/creationTimer.ts`): mulai menghitung begitu form banner dibuka, +1 detik tiap detik selama tab ini sedang terlihat **dan** ada aktivitas (mouse/keyboard/scroll/touch) dalam 60 detik terakhir — idle atau pindah tab tidak dihitung. Detik ini tersimpan di `metadata.creation_seconds` setiap kali banner disimpan.
-- Kalau sebuah banner belum pernah punya `creation_seconds` (dibuat sebelum tracker ini ada, atau gagal tersimpan), "waktu aktual"-nya diisi rata-rata dari semua banner yang sudah punya data asli — supaya banner lama tidak dihitung hemat 30 menit penuh (yang akan membesar-besarkan angka).
-- Kartu "Avg time in tool" hanya menghitung banner yang benar-benar punya `creation_seconds` asli (tidak termasuk yang dipakaikan rata-rata di atas).
-
-**Desktop 5:1**
-- Ukuran 2000×400, teks memakai tampilan yang sama dengan 2:1. CTA di kanan, T&C di kanan bawah.
-- Logo campaign & partner: satu pill di kiri atas, atau campaign logo bebas ditaruh di mana saja.
-
-**Editor banner**
-- 2 diskon sekaligus, masing-masing dengan nudge sendiri ("up to", "from", …).
-- Mata uang Rp / IDR / custom / tanpa mata uang; satuan k, mio, rb, jt, %, atau kosong.
-- Overlay bisa 2 lapis (Opacity, Start, Stop) + Reset to default.
-- Bounding box untuk geser & resize konten, key visual, logo, dan T&C di preview.
-- "Copy settings from…" untuk menyalin pengaturan dari banner lain.
-- Banner lama tidak diedit langsung: muncul "Duplicate & edit" yang membuat draft baru.
-
-**Lain-lain**
-- Filter Product & Ratio bisa pilih banyak + search; vertical "Transport" dipecah jadi Flight dan NFT.
-- Analytics: judul/subjudul dobel dihapus, kartu ringkasan diganti nama.
-- DLP sub-banner editor: header "Preview" ditambah, divider/layout yang bocor dibenahi.
-- Shadow CTA dihapus, wording bulk action untuk DLP ("DLP" bukan "banners"), fallback upload logo.
-- Font seragam Tiket Odyssey.
-
-## File baru
-- `components/dlp-assets/DlpAssetsFlow.tsx`, `EntryPointEditor.tsx` — alur DLP Assets
-- `pages/AnalyticsPage.tsx` — halaman Analytics
-- `utils/creationTimer.ts` — tracker waktu
-- `create-banner/BannerDesktop51.tsx` — banner 5:1
-- `create-banner/components/BoundingBox.tsx`, `ImageBox.tsx`, `CopySettingsFrom.tsx`
-- `create-banner/settingsVersion.ts` — versi pengaturan banner
-- `ui/ListToolbar.tsx`, `ui/SegmentedControl.tsx`, `hooks/useStickyBar.ts` — komponen list & sticky bar
-- `assets/SingleAssetUploadDialog.tsx` — upload asset baru langsung dari form
+| PR | Title | Author | Merged |
+| --- | --- | --- | --- |
+| #11 | Unify DLP/Promo/Entry Point list, editor and preview UX | yojdottix | 27 Nov |
+| #12 | Fix Menu Management page UI | yojdottix | 27 Nov |
+| #14 | TTD Promo Asset flow + shared banner editor polish | yojdottix | 27 Nov |
+| #15 | TTD polaroid Highlight templates | yojdottix | 27 Nov |
+| #16 | Auto-save drafts, To Do vouchers, voucher badge, overlay solid mode | yojdottix | 28 Nov |
+| #17 | Editor polish part 2: voucher refinements, Logo Assets multi-select, Home/Analytics fixes | yojdottix | 28 Nov |
+| #18 | Fix TTD photo drag-to-reorder | yojdottix | 28 Nov |
+| #19 | Fix empty gap after rich text formatting | yojdottix | 28 Nov |
+| #20 | Fix custom nudge vertical centering | yojdottix | 28 Nov |
+| #21 | Floating vouchers for the To Do Gradient template | yojdottix | 29 Nov |
+| #22 | First publish stays v1 + Version Comparison for To Do/DLP | yojdottix | 29 Nov |
+| #23 | Auto @tiket.com on login/sign up, "Projects" in Analytics | yojdottix | 29 Nov |
+| #24 | Home Recent Drafts thumbnails back | ryansetiawan-tiket | 29 Nov |
+| #25 | To Do / DLP improvements (voucher, Copy to, downloads, drafts) | yojdottix | 30 Nov |
+| #26 | Content alignment, Copy to style, discard on exit | yojdottix | 1 Dec |
+| #27 | Agentation feedback toolbar (dev only) | yojdottix | 8 Dec |
+| #28 | Illustrator approval, review marks, notifications, Dev mode | yojdottix | 8 Dec |
+| #29 | TDS Lab branding, localhost untracked, test notifications hidden | yojdottix | 8 Dec |
 
 ---
 
-# PR #12 — Menu Management dirapikan
+## Version 2 highlights / Sorotan versi 2
 
-## Intinya
+**EN**
+- Two new banner products: **DLP Assets** (header + entry points as one set) and **TTD Promo Asset** (2:1, 3:1, 5:1 + Brand Icon, Gradient or Highlight polaroid templates).
+- **Analytics** for admins: projects created, assets delivered, estimated hours saved, time in tool.
+- **Safer editing**: auto-save drafts, exit confirmations, correct version numbering, Version Comparison for every banner type.
+- **Review workflow** for TTD Promo Asset: illustrator approval, per-ratio comments with drawn marks, minor vs major edit rules enforced on the server, realtime notifications.
+- **Clean data**: Dev mode and localhost create test data that stays out of Analytics, other users' lists and live notifications.
+- **TDS Lab branding**: new logo and favicon, consistent settings pages and status colours.
 
-1. **Halaman center dengan benar** — margin selebar sidebar yang dobel dihapus, jadi konten di tengah area konten (sama seperti `/settings/access`).
-2. **Header lebih simpel** — cukup judul halaman, tanpa ikon dan deskripsi.
-3. **Translate dipisah** — punya kartu sendiri "Fitur", terpisah dari daftar sub-menu banner. Mematikannya hanya menyembunyikan tombol Translate di form banner.
-4. **Switch warna biru tiket** — semua toggle di aplikasi kini `#007BFF` saat aktif (sebelumnya hitam).
-5. **TTD Promo Asset didaftarkan** — sebagai item menu yang bisa diatur di Menu Management dan sebagai pilihan kategori di create banner.
-
----
-
-# PR #14 — TTD Promo Asset + perapian editor bersama
-
-## Intinya
-
-1. **Menu baru: TTD Promo Asset** — satu project berisi Banner 2:1, 3:1, 5:1 (Desktop), dan Brand Icon. Pilih yang dibutuhkan saja.
-2. **Download ZIP untuk TTD** — dari Summary, panel kanan di list, dan bulk download, sama seperti DLP.
-3. **Partner logo lebih fleksibel di semua ratio** — warna background pill dan "Asset size" yang hanya membesarkan logo (pill tetap).
-4. **Default & form 5:1 dirapikan** — partner logo 160%, campaign logo 145%, CTA dan T&C punya kartu sendiri.
-5. **Rename dari menu klik kanan** — untuk semua kategori, prefix nama terkunci, dan ada cek nama kembar.
-6. **Menu Management per item** — bisa diatur admin-only dan badge NEW tanpa ubah kode.
-7. **Banyak perbaikan UI** — eyedropper, upload WebP + paste, panel kanan, dropdown, grid list, dan lain-lain.
-
-## Sedikit lebih detail
-
-**TTD Promo Asset**
-- Langkah: Select → Edit → Summary. Nama project diawali prefix terkunci **"To Do - "** dan tidak boleh kembar di TTD Promo Asset.
-- Banner 3:1 adalah ratio baru (layout 2:1 di kanvas lebih lebar), hanya dipakai TTD.
-- Default khusus TTD: partner logo langsung aktif, slot 1 kategori Partner, content scale 2:1 = 125%, 3:1 = 105%, 5:1 = 150%.
-- **Brand Icon** (dulu "Vertical Icon"):
-  - Pilih background lingkaran Default (biru) atau Brand Days OTW (kuning).
-  - Logo bisa digeser & di-resize (bounding box + slider Scale / Position X / Position Y).
-  - Export **144px** (2x = 288, 3x = 432).
-  - Remove background jalan di browser, **tanpa token AI**.
-- Info popover "TTD Banner Package" pakai thumbnail visual: 5:1 teks di kanan, Brand Icon berupa lingkaran.
-- Panel kanan di list: switcher item yang dipilih (2:1 / 3:1 / 5:1 / Brand Icon), ukuran preview 3:1 sudah benar.
-- Isi ZIP: `01 Banner 2x1`, `02 Banner 3x1`, `03 Banner 5x1 (Desktop)` (masing-masing EN + ID) dan `04 Brand Icon/Brand Icon.png`.
-
-**Partner logo (Promo Banner, DLP, TTD)**
-- Background pill: toggle + preset (N0, B100, Y500, B400, B500, Black) + warna custom. Default tetap putih.
-- "Asset size" (50–150%) di 2:1, 3:1, 3:4, 1:1: hanya logo yang membesar, ukuran pill tetap.
-- 5:1 / 4:1: "Partner asset size" juga hanya membesarkan logo; pill tetap di ukuran default.
-- Drop shadow di bawah pill dihapus (sekarang flat di semua ratio, sama dengan 5:1).
-- Pilihan kategori logo (Payment, Airlines, …) tidak lagi meluber keluar panel.
-
-**5:1**
-- Default partner logo 160% dan campaign logo asset size 145% (DLP 4:1 tetap 100%).
-- Pill partner punya padding atas-bawah, tidak mepet lagi.
-- Form: CTA Button dan Terms and Condition masing-masing punya kartu sendiri; ukuran font T&C pindah ke toolbar rich editor T&C (sama seperti DLP 4:1).
-
-**Editor banner**
-- Mata uang "None" hanya menyembunyikan Rp/IDR; angka diskon tetap tampil.
-- Format nudge (bold/regular) seragam di Promo, DLP, dan TTD.
-- Eyedropper di tab Custom semua color picker (Chrome/Edge).
-- Chevron back di stepper mundur satu langkah; konfirmasi keluar hanya dari langkah 1.
-- DLP: tidak ada konfirmasi keluar kalau project masih kosong.
-
-**List & aplikasi**
-- **Rename** di menu klik kanan untuk semua kategori:
-  - Prefix "<Vertical> - " / "To Do - " terkunci, hanya bagian setelahnya yang bisa diubah.
-  - Cek nama kembar: DLP & TTD per kategori, lainnya di semua banner.
-- **Perbaikan simpan:** Rename, Move to Drafts, dan Publish Drafts (bulk) sebelumnya gagal karena server butuh record lengkap — sekarang digabung ke record tersimpan dulu.
-- **Upload:** semua uploader gambar terima WebP dan bisa paste dari clipboard.
-- **Panel kanan:** tidak lagi tembus border card yang terpilih (Inspector dan Asset Inspector).
-- **Dropdown:** teks panjang dipotong dengan "…".
-- **Asset Library:** klik area kosong menutup panel kanan.
-- **Grid list:** card tidak lagi besar-kecil saat panel kanan terbuka.
-- **Halaman "Asset Updated":** posisi di atas, tidak di tengah layar.
-- **Remove Background** di halaman Add/Edit Asset jalan di browser tanpa token AI.
-
-**Menu Management**
-- Tiap item menu bisa diatur **admin-only** dan **badge NEW** lewat toggle.
-- TTD Promo Asset default admin-only selama masih dikembangkan.
-
-## File baru
-- `components/ttd-promo-asset/TtdPromoAssetFlow.tsx` — alur TTD Promo Asset
-- `components/ttd-promo-asset/TtdBrandIconPreview.tsx` — preview Brand Icon di panel kanan
-- `utils/removeWhiteBackground.ts` — hapus background putih di browser (tanpa AI)
-
-## Perlu dicek
-- Semua perubahan di PR #14 baru lolos `pnpm build` dan `pnpm check:ai-access`; checklist test plan di PR belum dites di browser.
-- Ukuran Brand Icon 144px dan default-default baru sebaiknya dikonfirmasi ke design.
+**ID**
+- Dua produk banner baru: **DLP Assets** (header + entry point dalam satu set) dan **TTD Promo Asset** (2:1, 3:1, 5:1 + Brand Icon, template Gradient atau Highlight polaroid).
+- **Analytics** untuk admin: project dibuat, asset terkirim, estimasi jam hemat, waktu di tool.
+- **Edit lebih aman**: auto-save draft, konfirmasi keluar, nomor versi yang benar, Version Comparison untuk semua jenis banner.
+- **Alur review** TTD Promo Asset: approval illustrator, komentar per ratio dengan coretan, aturan edit kecil vs besar ditegakkan di server, notifikasi realtime.
+- **Data bersih**: Dev mode dan localhost membuat test data yang tidak masuk Analytics, list user lain, maupun notifikasi live.
+- **Branding TDS Lab**: logo dan favicon baru, halaman settings dan warna status yang seragam.
 
 ---
 
-# PR #15 — Template Highlight (polaroid) untuk TTD
+## PR #11 — DLP Assets + unified list/editor
 
-## Intinya
+**EN**
+- New **DLP Assets** menu: one project holds the DLP Header (Mobile 1:1 / 3:4 + Desktop 4:1) and Entry Point banners (2:1, 3:4, 5:1), with its own stepper, ZIP download (1x–3x) or per-banner download.
+- New **Analytics** page (admin) with an active-time tracker; "estimated hours saved" = manual estimate per banner minus real time in the tool.
+- New **Desktop 5:1** banner, standalone or added to a 2:1.
+- Same toolbar, pagination and sticky bar on every list; Product Entry Point aligned with Promo Banner.
+- More flexible 2:1 / 3:4 layouts: content scale and position, two discounts, free currency and units, two-layer overlay, drag and resize in the preview.
 
-1. **Template baru di TTD Promo Asset** — Gradient (tampilan lama), Highlight 2 Image, Highlight 3 Image untuk 2:1, 3:1, dan 5:1. Brand Icon tidak berubah.
-2. **Highlight** — background solid atau linear gradient (default B400) dengan foto polaroid miring sesuai Figma. Foto 1 = key visual.
-3. **Per foto** — crop dengan drag, zoom, X/Y, flip H/V, tilt, urutan layer (drag untuk reorder).
-4. **Overlay image** opsional di antara background dan polaroid (gambar sendiri atau Foto 1, opacity, fade, crop, flip).
-5. **5:1** — layout dan gradient dicerminkan (teks di kanan).
+**ID**
+- Menu baru **DLP Assets**: satu project berisi DLP Header (Mobile 1:1 / 3:4 + Desktop 4:1) dan Entry Point (2:1, 3:4, 5:1), dengan stepper sendiri, download ZIP (1x–3x) atau per banner.
+- Halaman **Analytics** baru (admin) dengan tracker waktu aktif; "estimasi jam hemat" = estimasi manual per banner dikurangi waktu nyata di tool.
+- Banner **Desktop 5:1** baru, bisa sendiri atau ditambahkan ke 2:1.
+- Toolbar, pagination, dan sticky bar seragam di semua list; Product Entry Point disamakan dengan Promo Banner.
+- Layout 2:1 / 3:4 lebih fleksibel: skala dan posisi konten, 2 diskon, mata uang dan satuan bebas, overlay 2 lapis, geser dan resize di preview.
 
-## Sedikit lebih detail
+## PR #12 — Menu Management tidied / dirapikan
 
-**TTD**
-- Semua item terpilih default, edit langsung buka Setup Banners, satu editor terbuka sekaligus.
-- Project disimpan dengan product `ToDos` (project lama tanpa product kini terbaca ToDos, bukan Accom).
-- 3:1: konten dan T&C geser 12px ke kanan, T&C 4px lebih bawah. Tab Inspector "Brand Icon" jadi "Icon".
+**EN**
+- Page properly centred, simpler header, Translate moved to its own "Features" card.
+- All switches use tiket blue `#007BFF`.
+- TTD Promo Asset registered as a menu item and a create category.
 
-**Bersama (Promo Banner, DLP, TTD)**
-- Toggle **Text shadow** di Content Nudge, default off (banner lama ikut hilang shadow-nya sampai dinyalakan).
-- Teks badge unit (%, k, rb) default satu token lebih gelap dari warna background pertama.
-- Preview editor 2:1/3:1: 3 level zoom, default stacked 75%.
-- 5:1: key visual ikut Flip H/V; benefit row center di area yang terlihat.
-- Upload gambar: drop zone dashed, klik di mana saja untuk browse, hover + ⌘V untuk paste.
-- Dialog upload logo: Erase background (putih) dengan undo; "Edit Assets" jadi "Change asset".
-- Banner 2:1 baru default content scale 125%.
+**ID**
+- Halaman benar-benar di tengah, header lebih simpel, Translate dipindah ke kartu "Fitur" sendiri.
+- Semua switch memakai biru tiket `#007BFF`.
+- TTD Promo Asset didaftarkan sebagai item menu dan kategori create.
 
-**DLP**
-- Satu editor terbuka sekaligus; edit project lama buka di langkah setup pertama.
+## PR #14 — TTD Promo Asset
+
+**EN**
+- New **TTD Promo Asset** menu: Banner 2:1, 3:1 (new ratio), 5:1 and **Brand Icon** (144px, background removal in the browser, no AI token).
+- ZIP download from Summary, the Inspector and bulk actions.
+- Partner logo pill colour and "Asset size" (logo grows, pill stays) on every ratio.
+- Rename from the right-click menu with a locked prefix and duplicate-name check.
+- Menu Management per item: admin-only and "NEW" badge without code changes.
+- Many UI fixes: eyedropper, WebP upload and paste, dropdown truncation, grid sizing.
+
+**ID**
+- Menu baru **TTD Promo Asset**: Banner 2:1, 3:1 (ratio baru), 5:1, dan **Brand Icon** (144px, hapus background di browser, tanpa token AI).
+- Download ZIP dari Summary, Inspector, dan bulk action.
+- Warna pill partner logo dan "Asset size" (logo membesar, pill tetap) di semua ratio.
+- Rename dari menu klik kanan dengan prefix terkunci dan cek nama kembar.
+- Menu Management per item: admin-only dan badge "NEW" tanpa ubah kode.
+- Banyak perbaikan UI: eyedropper, upload WebP dan paste, dropdown terpotong rapi, ukuran grid.
+
+## PR #15 — Highlight (polaroid) templates
+
+**EN**
+- TTD templates: Gradient, Highlight 2 Image, Highlight 3 Image for 2:1, 3:1 and 5:1 (5:1 mirrored).
+- Per photo: crop, zoom, X/Y, flip, tilt, layer order; optional overlay image.
+- Shared: Text shadow toggle, darker unit badge text, three preview zoom levels, better upload drop zone, logo "Erase background".
+
+**ID**
+- Template TTD: Gradient, Highlight 2 Image, Highlight 3 Image untuk 2:1, 3:1, dan 5:1 (5:1 dicerminkan).
+- Per foto: crop, zoom, X/Y, flip, miring, urutan layer; overlay image opsional.
+- Bersama: toggle Text shadow, teks badge unit lebih gelap, 3 level zoom preview, drop zone upload lebih baik, "Erase background" untuk logo.
+
+## PR #16 — Auto-save, vouchers, editor polish
+
+**EN**
+- **Auto-save drafts** in Promo Banner, DLP and To Do (5 s after the last edit, one draft record, browser warning on leave).
+- Decorative **vouchers** on To Do Highlight banners; **Voucher Code** badge.
+- Overlay Fade or Solid; recent colours in the picker; builder header 80px and sticky bar polish.
+
+**ID**
+- **Auto-save draft** di Promo Banner, DLP, dan To Do (5 detik setelah edit terakhir, satu record draft, peringatan browser saat keluar).
+- **Voucher** dekoratif di banner To Do Highlight; badge **Voucher Code**.
+- Overlay Fade atau Solid; warna recent di color picker; header builder 80px dan sticky bar dirapikan.
+
+## PR #17 — Editor polish part 2 / Perapian editor bagian 2
+
+**EN**
+- Vouchers: master switch, one colour for both shapes, per-ratio slider defaults, "Reset slider to default"; Voucher Code badge refined.
+- Photo and overlay scale 50–300%, keeping the image's own shape below 100%.
+- Logo Assets **multi-select** (Shift+click, Esc) with bulk Download and Delete.
+- Home Recent Drafts opens TTD drafts in the right editor; double toast on asset save fixed; Analytics opens on Daily; new favicon.
+
+**ID**
+- Voucher: switch utama, satu warna untuk kedua bentuk, default slider per ratio, "Reset slider to default"; badge Voucher Code dirapikan.
+- Skala foto dan overlay 50–300%, bentuk gambar tetap di bawah 100%.
+- **Multi-select** Logo Assets (Shift+klik, Esc) dengan bulk Download dan Delete.
+- Draft TTD dari Home Recent Drafts terbuka di editor yang benar; toast dobel saat simpan asset diperbaiki; Analytics dibuka di Daily; favicon baru.
+
+## PR #18, #19, #20 — Editor fixes / Perbaikan editor
+
+**EN**
+- #18: TTD photo drag-to-reorder works (pointer events instead of native drag and drop).
+- #19: no more empty gap under formatted headlines (trailing newline trimmed at the source).
+- #20: multi-line custom nudge text stays vertically centred.
+
+**ID**
+- #18: drag untuk mengurutkan foto TTD sudah jalan (pointer events, bukan native drag and drop).
+- #19: tidak ada lagi celah kosong di bawah headline yang diformat (newline di akhir dipangkas dari sumbernya).
+- #20: teks custom nudge multi-baris tetap center secara vertikal.
+
+## PR #21 — Vouchers on the Gradient template / Voucher di template Gradient
+
+**EN**
+- The floating vouchers from Highlight now also work on the To Do **Gradient** template, with the same defaults per ratio. No data change.
+
+**ID**
+- Voucher melayang dari Highlight sekarang juga bisa dipakai di template **Gradient** To Do, dengan default per ratio yang sama. Tanpa perubahan data.
+
+## PR #22 — Versions and Version Comparison / Versi dan Version Comparison
+
+**EN**
+- The first publish of a never-published draft stays **v1** (it used to jump to v2).
+- **Version Comparison** works for To Do and DLP, with a sub-banner picker and "Highlight Changes" for To Do-specific edits.
+
+**ID**
+- Publish pertama dari draft yang belum pernah di-publish tetap **v1** (dulu langsung jadi v2).
+- **Version Comparison** jalan untuk To Do dan DLP, dengan pilihan sub-banner dan "Highlight Changes" untuk perubahan khas To Do.
+
+## PR #23 — @tiket.com login + "Projects" wording
+
+**EN**
+- Login and Sign Up only ask for the username; `@tiket.com` is added automatically and the server rejects other domains.
+- Analytics says "Projects" instead of "Banners" and shows assets per project.
+
+**ID**
+- Login dan Sign Up cukup username; `@tiket.com` ditambahkan otomatis dan server menolak domain lain.
+- Analytics memakai istilah "Projects", bukan "Banners", dan menampilkan jumlah asset per project.
+
+## PR #24 — Recent Drafts thumbnails / Thumbnail Recent Drafts
+
+**EN**
+- Home > Recent Drafts shows images again: live preview for Promo Banner / Entry Point, the saved PNG thumbnail for DLP / To Do, a placeholder when none exists yet.
+
+**ID**
+- Home > Recent Drafts menampilkan gambar lagi: live preview untuk Promo Banner / Entry Point, thumbnail PNG tersimpan untuk DLP / To Do, placeholder kalau belum ada.
+
+## PR #25 — To Do / DLP improvements
+
+**EN**
+- Voucher panel below Overlay; DLP Unit 1 / Unit 2 colours stay in sync.
+- "Apply to" becomes **"Copy to"** and fits the key visual to the target banner.
+- Downloads: ZIP or a single banner (EN or ID) from the context menu and the Inspector.
+- Drafts: opening a project without changes never creates a draft, auto-save never overwrites a published project, "Discard Changes" restores the draft.
+- Analytics keeps `createdAt` on update, so re-saving doesn't count as new.
+
+**ID**
+- Panel voucher di bawah Overlay; warna Unit 1 / Unit 2 DLP selalu sama.
+- "Apply to" jadi **"Copy to"** dan key visual disesuaikan ke banner tujuan.
+- Download: ZIP atau satu banner (EN atau ID) dari menu klik kanan dan Inspector.
+- Draft: membuka project tanpa perubahan tidak membuat draft, auto-save tidak menimpa project yang sudah publish, "Discard Changes" mengembalikan draft.
+- Analytics menjaga `createdAt` saat update, jadi simpan ulang tidak dihitung baru.
+
+## PR #26 — Alignment, Copy to, discard on exit
+
+**EN**
+- Single-discount block follows the text alignment; 2:1 gets 32px left padding.
+- Copy to also copies "label above the number".
+- Promo Banner exit, logout and navigation confirmations work again after auto-save; new drafts store the creator name.
+
+**ID**
+- Blok diskon tunggal mengikuti perataan teks; 2:1 dapat padding kiri 32px.
+- Copy to ikut menyalin "label di atas angka".
+- Konfirmasi keluar, logout, dan pindah halaman di Promo Banner jalan lagi setelah auto-save; draft baru menyimpan nama pembuat.
+
+## PR #27 — Agentation toolbar (dev only)
+
+**EN**
+- Visual feedback toolbar to annotate the running app; loaded only in development, never in production.
+
+**ID**
+- Toolbar feedback visual untuk memberi anotasi di app yang berjalan; hanya dimuat saat development, tidak di production.
+
+## PR #28 — Approval, review marks, notifications, Dev mode
+
+**EN**
+- **Illustrator approval** for TTD Promo Asset: members submit; illustrators approve, adjust and approve, or request changes. No publish or download before approval. Per-category switch, off by default.
+- **Request changes per ratio** (2:1, 3:1, 5:1, Icon) with comments and an **annotation marker** (8 colours, 3 sizes, undo, EN and ID separately).
+- **Edits to approved assets**: compared with the last reviewed version; small edits publish and appear in the reviewer's Changes tab, big ones need a new approval. Enforced on the server.
+- **In-app notifications** with a realtime bell.
+- **Dev mode** (admin): listed accounts create test data that Analytics ignores and others never see.
+- Sidebar menu named "Review" for reviewers, "My submissions" for everyone else.
+
+**ID**
+- **Approval illustrator** untuk TTD Promo Asset: member submit; illustrator approve, adjust lalu approve, atau minta perubahan. Tidak bisa publish atau download sebelum di-approve. Switch per kategori, default mati.
+- **Minta perubahan per ratio** (2:1, 3:1, 5:1, Icon) dengan komentar dan **marker coretan** (8 warna, 3 ukuran, undo, EN dan ID terpisah).
+- **Edit asset yang sudah di-approve**: dibandingkan dengan versi terakhir yang direview; edit kecil langsung publish dan muncul di tab Changes reviewer, edit besar perlu approval lagi. Ditegakkan di server.
+- **Notifikasi in-app** dengan bell realtime.
+- **Dev mode** (admin): akun yang terdaftar membuat test data yang diabaikan Analytics dan tidak terlihat user lain.
+- Menu sidebar bernama "Review" untuk reviewer, "My submissions" untuk yang lain.
+
+## PR #29 — TDS Lab branding, test data, UI polish
+
+**EN**
+- New **TDS Lab logo** (sidebar, create header, login) and **favicon**.
+- **Localhost is always untracked**: the server tags anything created from localhost as test data; the top bar says "Localhost - analytics untracked".
+- **Test notifications hidden on live**: notifications about test data only show to people in Dev mode or on localhost (older ones are checked against their banner).
+- **One set of status colours**: approved green, waiting yellow, changes requested orange, deleted black.
+- Notification bell in the header of create screens; list shows 3.8 items.
+- "ON" badge on the Dev Mode menu item; Menu Management restyled like Access Management; no search / create button on settings pages.
+
+**ID**
+- **Logo TDS Lab** baru (sidebar, header create, login) dan **favicon**.
+- **Localhost selalu untracked**: server menandai semua yang dibuat dari localhost sebagai test data; bar atas bertuliskan "Localhost - analytics untracked".
+- **Notifikasi test disembunyikan di live**: notifikasi tentang test data hanya muncul untuk yang Dev mode atau di localhost (notifikasi lama dicek lewat banner-nya).
+- **Warna status seragam**: approved hijau, menunggu kuning, minta perubahan oranye, deleted hitam.
+- Bell notifikasi di header layar create; list menampilkan 3,8 item.
+- Badge "ON" di menu Dev Mode; Menu Management bergaya seperti Access Management; tidak ada search / tombol create di halaman settings.
 
 ---
 
-# PR #16 — Auto-save, voucher To Do, dan perapian editor
+## Still to check / Masih perlu dicek
 
-## Intinya
+**EN**
+- Most PRs were verified with `pnpm build` only; the test plans in #25, #28 and #29 have not been run in a browser.
+- The edge function is deployed by hand; it is up to date as of PR #29.
+- Notifications about banners that were deleted before PR #29 cannot be told apart and stay visible.
 
-1. **Auto-save draft** di Promo Banner, DLP, dan To Do — kerjaan aman kalau halaman ter-refresh.
-2. **Voucher dekoratif di To Do** (Visual & Logo) — bentuk tiket di tepi atas & bawah banner Highlight.
-3. **Badge Voucher Code** — label "Promo Code:" / "Kode Promo:" + kode, dengan divider putus-putus.
-4. **Overlay Fade / Solid** — overlay bisa blok warna solid atau linear gradient, bukan hanya fade.
-5. **Scale foto & overlay image 50–300%** — di bawah 100% gambar tidak lagi terpotong jadi kotak.
-6. **Color picker** — seluruh bar bisa diklik, maksimal 8 warna recent.
-7. **Header & sticky bar** — header builder 80px dengan divider saat sticky bar muncul; sticky bar padding 16px atas-bawah.
-8. **Export desktop maks 1600px**, nama ZIP DLP `DLP (<Product>) - <Nama project>.zip`.
-
-## Sedikit lebih detail
-
-**Auto-save**
-- Simpan otomatis 5 detik setelah edit terakhir, setelah field wajib Save Draft terisi. Ada indikator "Saving…" / "Draft saved hh:mm".
-- Satu record draft dipakai ulang oleh auto-save, Save Draft, dan Publish — tidak ada duplikat.
-- Ada peringatan browser kalau keluar halaman dengan perubahan belum tersimpan.
-- Discard pada project baru menghapus draft hasil auto-save.
-- Auto-save di DLP & To Do tidak render/upload thumbnail (traffic); thumbnail dibuat saat Save Draft / Publish manual.
-
-**Voucher (To Do, template Highlight)**
-- Switch utama untuk menyalakan/mematikan keduanya, plus toggle per bentuk (Top / Bottom).
-- Satu warna untuk kedua voucher (default #FFD300).
-- Slider urut Scale (75–120%), Position X/Y (±5%), Rotation (±15°), dengan default per ratio (2:1, 3:1, 5:1) dan tombol "Reset slider to default".
-- "Apply to…" hanya membawa on/off dan warna; posisi, rotasi, scale tetap per ukuran.
-- Urutan section di Visual & Logo: Photos → Overlay image → Voucher.
-
-**Badge Voucher Code (Additional Info)**
-- Pilihan Label: Preset / Custom / Voucher. Voucher default "VOUCHERCODE", maks 19 karakter, teks #007BFF di atas putih.
-- Padding 8px atas, 6px bawah, 10px kiri-kanan; tanpa drop shadow.
-- Divider vertikal putus-putus 6 dash (0.5px), dash pertama & terakhir menempel tepi; ikut warna teks.
-
-**Foto polaroid (To Do)**
-- Thumbnail tidak bisa di-pan; drag thumbnail ke foto lain untuk tukar gambar. Double-click atau ikon expand membuka preview ukuran penuh.
-- Badge nomor hanya muncul di slot kosong. Tilt ±8°; Foto 1 di Highlight 2 default miring 8°.
-- Drag foto yang diperkecil (<100%) kini mengikuti kursor, termasuk melewati tepi frame.
-- Highlight 3: posisi foto 1/2 ditukar sesuai Figma (project lama otomatis dimigrasi).
-
-**Editor banner (semua flow)**
-- Teks Perks: ukuran bisa diatur, toggle "Sync style" di baris Icon.
-- Rich text: ukuran saat semua teks terpilih mengubah ukuran blok; batas karakter juga saat paste.
-- Mematikan Discount Amount & Unit ikut mematikan prefix, nudge di atas angka, dan ikon unit.
-- Tinggi headline EN/ID sama saat diskon mati; jarak 2 headline 4px; "Max 5 words" jadi "Rec. 5 words".
-- Slot partner baru default Partner, antar slot ada divider.
-- Desktop 5:1 punya Flip sendiri.
-
-**List & lain-lain**
-- List TTD: filter "All Template" (Gradient / 2 Highlight / 3 Highlight) menggantikan Product/Ratio.
-- Analytics: range Daily dengan grafik per jam, **default dibuka di Daily** (sebelumnya Monthly).
-- Upload asset: ikon hapus kotak di kanan atas, teks "Browse file or paste from clipboard", logo baru langsung muncul di form.
-- Color picker: urutan Neutral, Blue, Yellow, Red; swatch transparan pakai checkerboard; hex 8 digit.
-- Home: "Recent Drafts" diganti jadi kartu info sederhana (kategori, nama, waktu) tanpa preview gambar, karena preview lama gagal untuk draft DLP/TTD (nested per-ukuran, bukan satu banner datar) dan malah menampilkan placeholder "Legacy Preview Disabled". Badge rasio hanya muncul untuk kategori Promo Banner.
-- Fix: membuka draft TTD Promo Asset dari Home membawa ke editor Promo Banner yang salah (peta slug kategori belum punya entri TTD) — sekarang ke editor TTD yang benar.
-- Fix: menyimpan/mengedit asset di Logo Assets menampilkan 2 snackbar sekaligus ("Asset updated successfully" hijau + versi hitam) — snackbar duplikatnya dihapus.
-- **Logo Assets: multi-select** (klik = pilih satu, Shift+klik = tambah/kurangi dari seleksi, Esc = batal pilih), panel kanan beralih ke ringkasan + Bulk Actions (**Move**, **Download**, **Delete** — tanpa Duplicate) saat 2+ terpilih. *(File asli tempat fitur ini pertama dibangun, `AssetListPage.tsx`, ternyata tidak pernah dipakai route manapun — logic-nya dipindah ke `AssetLibraryPage.tsx`, file yang benar-benar dipakai `/assets/:category`, dan file lama itu dihapus.)*
-- Favicon: kotak biru B500 (`#0064D2`) dengan lingkaran B400 (`#007BFF`) di tengah.
-
-## File baru
-- `hooks/useAutoSaveDraft.tsx` — hook auto-save + indikator
-- `public/favicon.svg` — favicon
-
-## Perlu dicek
-- Semua perubahan di PR #16 baru lolos `pnpm build`; belum dites di browser.
-- Saat merge, status check PR "unstable" (kemungkinan preview Vercel) — cek deploy `main`.
-- Auto-save **tidak** membuat/meng-upload thumbnail (hemat traffic); thumbnail diperbarui saat Save Draft / Publish manual. Draft baru yang hanya ter-auto-save belum punya thumbnail di list.
-- Divider 0.5px bisa terlihat samar di layar 1x.
-
----
-
-# PR #18 — Fix drag-to-reorder foto TTD Promo
-
-## Intinya
-Drag handle (atau thumbnail) di list foto "Photo N" tidak berfungsi untuk tukar posisi; cuma tombol panah atas/bawah yang beneran mengubah urutan.
-
-## Detail
-- Penyebab: drag pakai native HTML5 drag-and-drop tanpa `dataTransfer.setData()`, yang di sebagian browser bisa gagal memulai drag sama sekali. Semua interaksi drag lain di codebase ini (`panOverlayThumb`, `startMove`/`startScale`, drag gradient stop) sudah pakai pointer events, bukan native DnD.
-- Drag foto diubah total ke pointer events, mengikuti pola yang sudah terbukti jalan itu: drag grip handle sekarang memindahkan urutan (sama seperti tombol panah), drag thumbnail tetap menukar gambar antar slot (crop/scale/rotation per slot tidak ikut berubah).
-
-## Perlu dicek
-- Belum dites manual di browser (sandbox tidak ada Playwright/chromium-cli dan fitur butuh login) — baru lolos `pnpm build`.
-
----
-
-# PR #19 — Fix celah kosong setelah format rich text
-
-## Intinya
-Setelah format teks headline/sub-headline (misal semi-bold sebagian teks), preview banner kadang menampilkan celah kosong besar di bawah teks.
-
-## Detail
-- Penyebab: menekan Enter di akhir baris menyisakan `<div><br></div>` kosong di contentEditable Chrome. Serializer `RichTextEditor` mengubah ini jadi newline nyasar di string tersimpan. Ada 3 tempat terpisah yang mengubah string tag jadi HTML render, dan 2 di antaranya (`BannerSquare.tsx`, `BannerEntryPoint.tsx`) tidak memangkas newline tersebut — hanya `BannerLegacy.tsx` yang sudah punya workaround, makanya bug ini tidak muncul di semua ratio.
-- Fix: newline di akhir dipangkas dari sumbernya (`RichTextEditor`), dan pemangkasan sisi-render disatukan ke helper `tagsToHtml` yang dipakai bersama (dipakai ulang di `BannerSquare`, menggantikan implementasi duplikatnya yang basi); `BannerEntryPoint` tetap pakai implementasi class-based sendiri tapi dapat pemangkasan yang sama.
-
-## Perlu dicek
-- Belum dites manual di browser — baru lolos `pnpm build`.
-- Pastikan baris kosong yang memang disengaja di tengah teks tidak ikut terpotong (pemangkasan hanya menyasar newline di ujung string).
-
----
-
-# PR #20 — Fix custom nudge tidak center secara vertikal
-
-## Intinya
-Teks nudge "Custom" (bebas, misal 2 baris "All packages" / "Discount") terlihat tidak center vertikal dibanding posisi yang seharusnya.
-
-## Detail
-- Penyebab: posisi Y default nudge diasumsikan tinggi tetap `fontSize * 2` untuk 2 baris, tapi teks Custom dirender dengan `lineHeight: 1.1` (atau nilai custom dari kontrol line-height) dan bisa berapa pun jumlah barisnya. Karena bagian atas box dipaku ke Y tersimpan dan hanya tumbuh ke bawah, kelebihan tinggi menggeser titik tengah visual ke bawah — jadi posisi yang "sudah di-center" jadi meleset khusus untuk teks nudge Custom multi-baris. Preset nudge ("Discount", "Start from", dst) pakai geometri tetap hasil tuning manual, jadi tidak kena.
-- Fix: blok teks Custom digeser sebesar setengah selisih antara tinggi render sebenarnya dan asumsi `fontSize * 2`, supaya tetap center di titik yang sama berapa pun jumlah baris atau line-height-nya.
-
-## Perlu dicek
-- Belum dites manual di browser — baru lolos `pnpm build`.
-- Cek juga preset nudge (Discount, Start from, dst) memang tidak ikut bergeser.
-
----
-
-# PR #21 — Voucher melayang untuk template Gradient (To Do)
-
-## Intinya
-Dekorasi voucher (bentuk tiket kuning yang menyembul dari tepi atas/bawah banner) yang sebelumnya hanya ada di template Highlight (polaroid) sekarang juga bisa dipakai di template **Gradient** pada TTD Promo Asset.
-
-## Detail
-- Posisi, bentuk, dan default slider (Scale, Position X/Y, Rotation) disalin persis dari template Highlight 2 per rasio (2:1, 3:1, 5:1), jadi tampilannya konsisten antar template.
-- Komponen baru `VoucherDecorations` (di `PolaroidCollage.tsx`) menggambar voucher tanpa collage, ukurannya dalam % banner sehingga jalan di container mana pun. Dirender di `BannerLegacy` (2:1/3:1) dan `BannerDesktop51` (5:1), di atas gradient overlay dan di bawah teks.
-- Kontrol voucher (toggle, warna, slider atas/bawah, reset) dipisah dari `PolaroidVisualFields` jadi komponen `VoucherFields`, dipakai bersama oleh template Highlight dan Gradient. Di template Gradient kartunya muncul di bawah kartu Gradient Overlay (tab Visual & Logo).
-- Data tetap di field `polaroidVouchers`, tanpa perubahan skema, jadi banner lama tidak terpengaruh.
-
-## Perlu dicek
-- Baru lolos `pnpm build`; belum dites di browser, termasuk hasil download/export banner.
-- Cek di tiap rasio (2:1, 3:1, 5:1) bahwa voucher tidak mengganggu keterbacaan teks; voucher ada di bawah teks tapi di atas overlay.
-
----
-
-# PR #22 — Versi publish pertama tetap v1 + Version Comparison untuk To Do/DLP
-
-## Intinya
-1. **Publish pertama tetap v1** — project baru atau hasil Duplicate yang di-publish tidak lagi langsung jadi v2.
-2. **Version Comparison jalan di To Do dan DLP** — preview yang tadinya kosong sekarang tampil, dengan pilihan sub-banner.
-3. **Highlight Changes** bisa dipakai untuk perubahan khas To Do.
-
-## Detail
-
-**Hitungan versi (edge function)**
-- Penyebab: server selalu menaikkan versi saat publish (`currentVer + 1`). Draft v1 yang belum pernah di-publish dianggap versi lama, disimpan ke history, lalu langsung jadi v2. Efek sampingnya activity log selalu menulis "edited banner … to v2" meski itu publish pertama.
-- Sekarang: publish pertama dari draft yang belum pernah di-publish tetap v1, tanpa snapshot history, dan activity tercatat "published". v2 baru muncul saat banner yang sudah ter-publish diedit lalu di-publish lagi. Restore tidak berubah.
-- Data lama tidak diubah (project yang sudah terlanjur v2, mis. Habitat, tetap v2).
-
-**Version Comparison (`ComparisonViewer.tsx`)**
-- Penyebab preview kosong ("Legacy Preview Disabled"): To Do dan DLP menyimpan banner aslinya bersarang di `form_data.ttd` / `form_data.dlp`, tapi viewer menyerahkan wrapper luarnya langsung ke renderer.
-- Pilihan sub-banner di baris sendiri di bawah header. To Do: 2:1, 3:1, 5:1. DLP: Header Mobile, Header Desktop, Entry 2:1, Entry 3:4, Entry 5:1. Ukuran yang berbeda dari versi pembanding diberi titik oranye.
-- Banner Desktop 5:1 / 4:1 sebelumnya render kosong (lebar container 0, karena banner ini mengukur lebar induknya); sekarang kotaknya diberi lebar tetap.
-- Toggle "Highlight Changes" selalu tampil untuk paket; redup dan tidak bisa diklik kalau ukuran yang dipilih tidak berubah.
-- Bar "Changes:" jadi satu baris, di tengah atas panel.
-
-**Deteksi perubahan (`diffUtils.ts`)**
-- Ikut terdeteksi: template (Gradient/Highlight), foto dan pengaturan polaroid termasuk voucher, overlay, key visual desktop, serta skala dan posisi konten 5:1.
-
-## Perlu dicek
-- Brand Icon (To Do) tidak ada di pilihan sub-banner.
-- Belum dites di browser, dan edge function (Deno) tidak tercakup `pnpm build`.
-
----
-
-# PR #23 — Email @tiket.com otomatis + istilah "Projects" di Analytics
-
-## Intinya
-1. **Login dan Sign Up** — user cukup mengetik username, `@tiket.com` ditambahkan otomatis. Server menolak sign up dengan domain lain.
-2. **Analytics** — "Banners" diganti "Projects", dan ditampilkan rata-rata asset per project supaya mudah dijelaskan: 1 project outputnya berapa asset.
-
-## Detail
-- `Login.tsx` / `SignUp.tsx`: input email jadi username + suffix `@tiket.com` yang tidak bisa diubah; kalau user menempel email lengkap, bagian setelah `@` dibuang.
-- Edge function `/signup`: menolak email yang tidak berakhiran `@tiket.com` (400).
-- `AnalyticsPage.tsx`: kartu "Projects created", judul grafik "Projects created over time", kolom "Projects" di tabel By creator, sub-teks kartu, kalimat ringkasan, dan toast error ikut diganti. Kartu Assets delivered menampilkan "≈ N assets per project · EN + ID counted separately", dan kalimat ringkasan memuat "about N per project".
-- Hanya teks tampilan yang berubah; nama variabel/field di kode tetap `banner`, tanpa perubahan data.
-
-## Perlu dicek
-- Belum dites di browser.
+**ID**
+- Sebagian besar PR baru dicek dengan `pnpm build`; test plan di #25, #28, dan #29 belum dijalankan di browser.
+- Edge function di-deploy manual; sudah up to date sampai PR #29.
+- Notifikasi tentang banner yang sudah dihapus sebelum PR #29 tidak bisa dibedakan dan tetap terlihat.
