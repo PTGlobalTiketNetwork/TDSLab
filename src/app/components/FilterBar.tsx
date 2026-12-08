@@ -15,6 +15,10 @@ interface FilterBarProps {
   templateFilter?: string[];
   onTemplateFilterChange?: (filter: string[]) => void;
   templateOptions?: string[];
+  /** Drafts / Approval pages: category checkboxes (empty = all) */
+  categoryFilter?: string[];
+  onCategoryFilterChange?: (filter: string[]) => void;
+  categoryOptions?: string[];
 }
 
 const sortOptions = [
@@ -184,7 +188,11 @@ export function FilterBar({
   templateFilter,
   onTemplateFilterChange,
   templateOptions = [],
+  categoryFilter,
+  onCategoryFilterChange,
+  categoryOptions = [],
 }: FilterBarProps) {
+  const useCategory = !!categoryFilter && !!onCategoryFilterChange;
   const useTemplate = !!templateFilter && !!onTemplateFilterChange;
   const [isSortDropdownOpen, setIsSortDropdownOpen] = useState(false);
   const sortDropdownRef = useRef<HTMLDivElement>(null);
@@ -203,9 +211,10 @@ export function FilterBar({
   const currentSortLabel = sortOptions.find(opt => opt.value === sortBy)?.label || 'Sort by';
   
   // Check if any filter is active
-  const hasActiveFilters = useTemplate ? templateFilter!.length > 0 : verticalFilter.length > 0 || ratioFilter.length > 0;
+  const hasActiveFilters = (useCategory && categoryFilter!.length > 0) || (useTemplate ? templateFilter!.length > 0 : verticalFilter.length > 0 || ratioFilter.length > 0);
   
   const handleClearAll = () => {
+    if (useCategory) onCategoryFilterChange!([]);
     if (useTemplate) { onTemplateFilterChange!([]); return; }
     onVerticalFilterChange([]);
     onRatioFilterChange([]);
@@ -254,6 +263,9 @@ export function FilterBar({
           )}
         </div>
 
+        {useCategory && (
+          <MultiSelectFilter allLabel="All type of banner" pluralLabel="types" options={categoryOptions} selected={categoryFilter!} onChange={onCategoryFilterChange!} searchable={false} />
+        )}
         {useTemplate ? (
           <MultiSelectFilter allLabel="All Template" pluralLabel="selected" options={templateOptions} selected={templateFilter!} onChange={onTemplateFilterChange!} searchable={false} fullIsAll />
         ) : (

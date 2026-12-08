@@ -7,7 +7,7 @@ import RevIcSave from '../../imports/RevIcSave';
 import { useRef, useState, useEffect, useLayoutEffect, type RefObject } from 'react';
 import { toPng } from 'html-to-image';
 import { toast } from 'sonner';
-import { ChevronDown, Maximize2, Loader2, Check, Sparkles, Eye, RotateCcw, Edit2, X, Save, Copy, Download, Trash2, FileDown, Send } from 'lucide-react';
+import { ChevronDown, Maximize2, Loader2, Check, Sparkles, Eye, RotateCcw, Edit2, X, Save, Copy, Download, Trash2, FileDown } from 'lucide-react';
 import html2canvas from 'html2canvas';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { Lightbox } from './Lightbox';
@@ -30,6 +30,8 @@ import { OffscreenBannerRenderer, type OffscreenBannerRendererHandle } from './O
 import TdsIcSparklingGeneral from '../../imports/TdsIcSparklingGeneral-2104-16';
 import { useGlobalInteraction } from '../../context/GlobalInteractionContext';
 import { useAccess } from '../../context/AccessContext';
+import { ApprovalPanel } from './ApprovalPanel';
+import { canExport, requiresApproval, WAITING_FOR_APPROVAL_TOOLTIP } from '../../utils/approvalPolicy';
 import { getUserDisplayName, getUserAvatarUrl, formatStoredName } from '../utils/userDisplay';
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './ui/tabs';
@@ -58,6 +60,8 @@ interface InspectorPanelProps {
   onBulkMoveToDrafts?: (banners: Banner[]) => void;
   onBulkPublish?: (banners: Banner[]) => void;
   onClearSelection?: () => void;
+  /** Called after a submit/approve/request-changes action so the list can reload. */
+  onApprovalChanged?: () => void;
   session: Session | null;
   /** Page-level OffscreenBannerRenderer (mounted unconditionally, outside this panel) used for DLP Assets'
    *  "Download as ZIP". Falls back to a local instance if not given, but that one unmounts — and aborts
@@ -93,10 +97,13 @@ export function InspectorPanel({
   onBulkMoveToDrafts,
   onBulkPublish,
   onClearSelection,
+  onApprovalChanged,
   session,
   renderer,
 }: InspectorPanelProps) {
-  const { isWhitelisted } = useAccess();
+  const { isWhitelisted, isAdmin, illustratorCategories, approvalSettings } = useAccess();
+  const approvalActor = { isAdmin, illustratorCategories };
+  const [isSubmittingApproval, setIsSubmittingApproval] = useState(false);
   const [downloadingItem, setDownloadingItem] = useState<string | null>(null);
   // DLP / To Do sets: one ZIP with everything, or one banner in EN or ID
   const [setDownloadMode, setSetDownloadMode] = useState<'zip' | 'individual'>('zip');
@@ -479,7 +486,9 @@ export function InspectorPanel({
                 onClick={() => onBulkPublish?.(selectedBanners)}
                 className="w-full h-[40px] px-4 flex items-center gap-3 rounded-[8px] text-[14px] font-medium text-[#303135] bg-[#f0f1f5] hover:bg-[#e4e5ea] transition-colors"
               >
-                <Send className="size-4" />
+                <svg className="size-4 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
+                </svg>
                 Publish Drafts
               </button>
             )}
@@ -809,6 +818,20 @@ export function InspectorPanel({
           setIsRestoring(false);
           setRestoreItem(null);
           setPreviewHistoryItem(null); // Close dialog if open
+      }
+  };
+
+  const handleSubmitForApproval = async () => {
+      if (isSubmittingApproval) return;
+      setIsSubmittingApproval(true);
+      try {
+          await BannerService.submitForApproval(selectedBanner.id);
+          toast.custom((t) => <TiketSnackbar id={t} message={`"${selectedBanner.name}" submitted for illustrator approval`} />);
+          onApprovalChanged?.();
+      } catch (e) {
+          toast.custom((t) => <TiketSnackbar id={t} message={e instanceof Error ? e.message : 'Failed to submit for approval'} variant="error" />);
+      } finally {
+          setIsSubmittingApproval(false);
       }
   };
 
@@ -1389,7 +1412,25 @@ export function InspectorPanel({
             </button>
 
             {/* Quick Save (for drafts) or Generative Resize (for published, whitelisted only) */}
-            {selectedBanner.status === 'draft' && formData ? (
+            {selectedBanner.status === 'draft' && formData && requiresApproval(selectedBanner.category, approvalActor, approvalSettings) ? (
+              <button
+                onClick={handleSubmitForApproval}
+                disabled={isSubmittingApproval}
+                className="flex flex-col gap-[4px] items-center p-[4px] w-[64px] cursor-pointer hover:bg-gray-200/50 rounded-lg transition-colors group disabled:opacity-50 disabled:cursor-not-allowed"
+                title="Submit for illustrator approval"
+              >
+                <div className="size-[24px] text-[#4D4F56] flex items-center justify-center">
+                   {isSubmittingApproval ? <Loader2 className="w-5 h-5 animate-spin" /> : (
+                     <svg className="block size-[22px]" viewBox="0 0 24 24" fill="#4D4F56" aria-hidden="true">
+                       <path d="M2.01 21 23 12 2.01 3 2 10l15 2-15 2z" />
+                     </svg>
+                   )}
+                </div>
+                <span className="font-semibold leading-[16px] text-[#71747d] text-[12px] text-center">
+                  {isSubmittingApproval ? 'Sending...' : 'Submit'}
+                </span>
+              </button>
+            ) : selectedBanner.status === 'draft' && formData ? (
               <button
                 onClick={handleQuickSave}
                 disabled={isSaving}
@@ -1444,7 +1485,9 @@ export function InspectorPanel({
              <Popover>
                 <PopoverTrigger asChild>
                     <button
-                      className="flex flex-col gap-[4px] items-center p-[4px] cursor-pointer hover:bg-gray-200/50 rounded-lg transition-colors group"
+                      disabled={!canExport(selectedBanner, approvalActor, approvalSettings)}
+                      title={canExport(selectedBanner, approvalActor, approvalSettings) ? undefined : WAITING_FOR_APPROVAL_TOOLTIP}
+                      className="flex flex-col gap-[4px] items-center p-[4px] cursor-pointer hover:bg-gray-200/50 rounded-lg transition-colors group disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       <div className="size-[24px]">
                         <svg className="block size-full" fill="none" preserveAspectRatio="none" viewBox="0 0 24 24">
@@ -1611,6 +1654,8 @@ export function InspectorPanel({
             {selectedBanner.name}
           </h3>
         </div>
+
+        <ApprovalPanel banner={selectedBanner} onChanged={onApprovalChanged} />
 
         {/* Asset Info */}
         <div className="flex flex-col gap-[8px] w-[360px]">

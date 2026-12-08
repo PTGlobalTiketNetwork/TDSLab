@@ -2,7 +2,10 @@ import { projectId } from '../../utils/supabase/info';
 
 const SERVER_URL = `https://${projectId}.supabase.co/functions/v1/make-server-67753e13`;
 export type AccessRole = 'admin' | 'member' | null;
-export type AccessState = { role: AccessRole; isWhitelisted: boolean; isAdmin: boolean };
+export type AccessState = { role: AccessRole; isWhitelisted: boolean; isAdmin: boolean; isIllustrator: boolean; illustratorCategories: string[] };
+export type ApprovalSettings = Record<string, { enabled: boolean }>;
+// `active`: dev mode is on for the caller. `enabled` / `userIds`: only sent to admins.
+export type DevModeState = { active: boolean; enabled?: boolean; userIds?: string[] };
 
 async function request(path: string, token: string, init: RequestInit = {}) {
   let response: Response;
@@ -26,9 +29,13 @@ async function request(path: string, token: string, init: RequestInit = {}) {
 }
 export const AccessService = {
   getMe: (token: string) => request('/access/me', token) as Promise<AccessState>,
+  getApprovalSettings: (token: string) => request('/settings/approval', token) as Promise<ApprovalSettings>,
+  setApprovalSettings: (token: string, settings: ApprovalSettings) => request('/settings/approval', token, { method: 'PUT', body: JSON.stringify(settings) }) as Promise<ApprovalSettings>,
+  getDevMode: (token: string) => request('/settings/devmode', token) as Promise<DevModeState>,
+  setDevMode: (token: string, changes: { enabled?: boolean; userIds?: string[] }) => request('/settings/devmode', token, { method: 'PUT', body: JSON.stringify(changes) }) as Promise<DevModeState>,
   getMembers: (token: string) => request('/access/members', token),
   getAudit: (token: string) => request('/access/audit', token),
   getAccounts: (token: string) => request('/access/accounts', token),
-  addMember: (token: string, userId: string, role: 'admin' | 'member') => request('/access/members', token, { method: 'POST', body: JSON.stringify({ userId, role }) }),
+  addMember: (token: string, userId: string, role: 'admin' | 'member', illustratorCategories?: string[]) => request('/access/members', token, { method: 'POST', body: JSON.stringify({ userId, role, ...(illustratorCategories === undefined ? {} : { illustratorCategories }) }) }),
   revokeMember: (token: string, userId: string) => request(`/access/members/${encodeURIComponent(userId)}/revoke`, token, { method: 'POST' }),
 };

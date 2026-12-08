@@ -5,7 +5,7 @@ import { GenerativeResizePage } from './pages/GenerativeResizePage';
 import { BannerTranslatePage } from './pages/BannerTranslatePage';
 import { ImageGenerationPage } from './pages/ImageGenerationPage';
 
-import { useState, useEffect, useMemo, useCallback } from 'react';
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useNavigate, useLocation, useParams } from 'react-router-dom';
 import { Session } from '@supabase/supabase-js';
 import { supabase } from '../utils/supabase/client';
@@ -31,13 +31,17 @@ import { Info, X } from 'lucide-react';
 import { BannerListPage } from './pages/BannerListPage';
 import { CreateBannerPage } from './pages/CreateBannerPage';
 import { AssetLibraryPage } from './pages/AssetLibraryPage';
-import { CreateBannerTypeModal } from './components/CreateBannerTypeModal';
+import { CreateBannerTypeModal, CREATE_TYPE_PATH, buildCreateExamples, type CreateType, type CreateExamples } from './components/CreateBannerTypeModal';
 import { getUserDisplayName, getUserAvatarUrl } from './utils/userDisplay';
 import { AccessProvider, useAccess } from '../context/AccessContext';
+import { approvalTabOf, isMyDraft, requiresApproval, APPROVAL_ACTION_TABS, APPROVAL_CATEGORIES } from '../utils/approvalPolicy';
+import { DevModeLabel } from './components/DevModeLabel';
 import { AccessGate } from './components/AccessGate';
 import { MenuVisibilityProvider } from '../context/MenuVisibilityContext';
 import { MenuManagementPage } from './pages/MenuManagementPage';
+import { DevModePage } from './pages/DevModePage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
+import { DATA_CHANGED_EVENT } from './components/NotificationBell';
 
 // Browser detection utility
 function isChromeBrowser(): boolean {
@@ -84,10 +88,22 @@ function AppContent() {
   const [bannerCounts, setBannerCounts] = useState<Record<string, number>>({});
   const [assetCounts, setAssetCounts] = useState<Record<string, number>>({});
   const [draftCount, setDraftCount] = useState(0);
+  // Previews for the "Create New" modal on the Drafts page (same as Home)
+  const [createExamples, setCreateExamples] = useState<CreateExamples | undefined>(undefined);
+  // items: everything on the Approval page for me; actions: what needs me (to review + approved, ready to publish)
+  const [approvalCounts, setApprovalCounts] = useState({ items: 0, actions: 0 });
 
   const navigate = useNavigate();
   const location = useLocation();
   const access = useAccess();
+  // Approval menu label: admins / illustrators -> "Review"; people who only submit -> "My submissions"
+  const approvalEnabled = Object.values(access.approvalSettings || {}).some(s => s?.enabled);
+  const isReviewer = access.illustratorCategories.length > 0;
+  const mustSubmit = APPROVAL_CATEGORIES.some(cat => requiresApproval(cat, { isAdmin: access.isAdmin, illustratorCategories: access.illustratorCategories }, access.approvalSettings));
+  const approvalMenuLabel = access.isAdmin || isReviewer ? 'Review' : 'My submissions';
+  // Read inside fetchCounts without re-creating it on every access change
+  const approvalActorRef = useRef({ isAdmin: access.isAdmin, illustratorCategories: access.illustratorCategories });
+  approvalActorRef.current = { isAdmin: access.isAdmin, illustratorCategories: access.illustratorCategories };
 
   // Auth Effects
   useEffect(() => {
@@ -133,15 +149,26 @@ function AppContent() {
         BannerService.listBanners().then(banners => {
             const counts: Record<string, number> = {};
             let drafts = 0;
+            let approvalItems = 0;
+            let approvalActions = 0;
+            const myId = session.user.id;
             banners.forEach(b => {
                 if (b.status === 'published' && b.category) {
                     counts[b.category] = (counts[b.category] || 0) + 1;
-                } else if (b.status === 'draft' && b.createdBy === session.user.id) {
-                    drafts++;
+                    return;
+                }
+                // Same rules as the Drafts / Approval pages (utils/approvalPolicy.ts)
+                if (isMyDraft(b, myId)) drafts++;
+                const tab = approvalTabOf(b, myId, approvalActorRef.current);
+                if (tab) {
+                    approvalItems++;
+                    if (APPROVAL_ACTION_TABS.includes(tab)) approvalActions++;
                 }
             });
             setBannerCounts(counts);
             setDraftCount(drafts);
+            setCreateExamples(buildCreateExamples(banners));
+            setApprovalCounts({ items: approvalItems, actions: approvalActions });
         });
 
         // Fetch Asset Counts
@@ -166,7 +193,12 @@ function AppContent() {
 
   useEffect(() => {
     fetchCounts();
-  }, [fetchCounts, location.pathname]); // Re-fetch on navigation roughly covers updates
+  }, [fetchCounts, location.pathname, access.illustratorCategories, access.devModeActive]);
+  // The bell got a realtime ping (a review, a publish…): refresh the sidebar counts too
+  useEffect(() => {
+    window.addEventListener(DATA_CHANGED_EVENT, fetchCounts);
+    return () => window.removeEventListener(DATA_CHANGED_EVENT, fetchCounts);
+  }, [fetchCounts]); // Re-fetch on navigation roughly covers updates
 
   // Derived Active Sidebar Item
   const activeSidebarItem = useMemo(() => {
@@ -184,7 +216,8 @@ function AppContent() {
             'product-entry-point': 'Product Entry Point',
             'dlp-assets': 'DLP Assets',
             'ttd-promo-asset': 'TTD Promo Asset',
-            'drafts': 'Drafts'
+            'drafts': 'Drafts',
+            'approval': 'Approval'
           };
           return map[slug] || 'Promo Banner';
       }
@@ -203,6 +236,9 @@ function AppContent() {
       }
       if (path === '/settings/menu') {
           return 'Menu Management';
+      }
+      if (path === '/settings/dev-mode') {
+          return 'Dev Mode';
       }
       if (path.includes('/settings/')) {
           return 'AI Models';
@@ -243,7 +279,8 @@ function AppContent() {
         'Product Entry Point': 'product-entry-point',
         'DLP Assets': 'dlp-assets',
         'TTD Promo Asset': 'ttd-promo-asset',
-        'Drafts': 'drafts'
+        'Drafts': 'drafts',
+        'Approval': 'approval'
       };
       
       const assetMap: Record<string, string> = {
@@ -261,6 +298,7 @@ function AppContent() {
       if (item === 'AI Models') { navigate('/settings/ai-models'); return; }
       if (item === 'Access Management') { navigate('/settings/access'); return; }
       if (item === 'Menu Management') { navigate('/settings/menu'); return; }
+      if (item === 'Dev Mode') { navigate('/settings/dev-mode'); return; }
 
       if (item === 'Generative Resize') {
           navigate('/tools/generative-resize');
@@ -292,7 +330,7 @@ function AppContent() {
           const currentSlug = location.pathname.split('/assets/')[1]?.split('/')[0] || 'Campaign';
           navigate(`/assets/${currentSlug}/add`);
       } else if (activeSidebarItem === 'Drafts') {
-          // Open modal for Drafts page
+          // Drafts hold every type: pick one in the modal
           setIsCreateModalOpen(true);
       } else {
           // Direct navigation for specific banner category pages
@@ -301,13 +339,9 @@ function AppContent() {
       }
   };
 
-  const handleSelectBannerType = (type: 'promo' | 'entry-point') => {
+  const handleSelectBannerType = (type: CreateType) => {
       setIsCreateModalOpen(false);
-      if (type === 'promo') {
-          navigate('/banners/promo-banner/create');
-      } else {
-          navigate('/banners/product-entry-point/create');
-      }
+      navigate(CREATE_TYPE_PATH[type]);
   };
 
   if (authLoading) {
@@ -398,6 +432,10 @@ function AppContent() {
               onToggleCollapse={setIsSidebarCollapsed}
               onLogout={handleLogout}
               draftCount={draftCount}
+              approvalCount={approvalCounts.actions}
+              // Only for people the approval flow applies to: illustrators (review) and members who must submit, or anyone with items in it
+              showApproval={approvalCounts.items > 0 || (approvalEnabled && (isReviewer || mustSubmit))}
+              approvalLabel={approvalMenuLabel}
               activeItem={activeSidebarItem}
               onSelectItem={handleSidebarSelect}
               bannerCounts={bannerCounts}
@@ -406,13 +444,14 @@ function AppContent() {
               canAccessSettings={access.isAdmin}
           />
           <Header
-            title={activeSidebarItem === 'Drafts' ? 'Drafts' : (sidebarItemDisplayLabels[activeSidebarItem] || activeSidebarItem)}
+            title={activeSidebarItem === 'Approval' ? approvalMenuLabel : activeSidebarItem === 'Drafts' ? 'Drafts' : (sidebarItemDisplayLabels[activeSidebarItem] || activeSidebarItem)}
             customTitle={headerCustomTitle}
             searchPlaceholder={isAssetMode ? "Search asset by name" : "Search banner by name"}
-            createButtonText={isAssetMode ? "Add Asset" : (["DLP Assets", "TTD Promo Asset"].includes(activeSidebarItem) ? "Create New Project" : "Create New Banner")}
+            createButtonText={isAssetMode ? "Add Asset" : activeSidebarItem === 'Drafts' ? "Create New" : (["DLP Assets", "TTD Promo Asset"].includes(activeSidebarItem) ? "Create New Project" : "Create New Banner")}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
-            onCreateNew={handleCreateNew}
+            // To review / Approval is a review queue: nothing to create there
+            onCreateNew={activeSidebarItem === 'Approval' ? undefined : handleCreateNew}
             isSidebarCollapsed={isSidebarCollapsed}
             fullWidth={false}
             showLogo={false}
@@ -481,6 +520,7 @@ function AppContent() {
         <Route path="/settings/access" element={<AccessGate adminOnly><AccessManagementPage /></AccessGate>} />
         <Route path="/analytics" element={<AccessGate adminOnly><AnalyticsPage isSidebarCollapsed={isSidebarCollapsed} /></AccessGate>} />
         <Route path="/settings/menu" element={<AccessGate adminOnly><MenuManagementPage isSidebarCollapsed={isSidebarCollapsed} /></AccessGate>} />
+        <Route path="/settings/dev-mode" element={<AccessGate adminOnly><DevModePage /></AccessGate>} />
         <Route 
             path="/tools/generative-resize" 
             element={<AccessGate><GenerativeResizePage isSidebarCollapsed={isSidebarCollapsed} session={session} /></AccessGate>} 
@@ -506,6 +546,7 @@ function AppContent() {
           isOpen={isCreateModalOpen}
           onClose={() => setIsCreateModalOpen(false)}
           onSelectType={handleSelectBannerType}
+          examples={createExamples}
         />
       )}
 
@@ -522,6 +563,7 @@ export default function App() {
             <GlobalInteractionProvider>
                 <NavigationBlockerProvider>
                     <AssetPreloaderProvider>
+                        <DevModeLabel />
                         <AppContent />
                     </AssetPreloaderProvider>
                 </NavigationBlockerProvider>

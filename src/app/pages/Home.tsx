@@ -21,8 +21,7 @@ import {
 } from "../components/ui/tooltip";
 import { BannerFormData } from '../components/create-banner/types';
 import { ScaledBannerPreview } from '../components/ScaledBannerPreview';
-import { CreateBannerTypeModal } from '../components/CreateBannerTypeModal';
-import { CarouselItem } from '../components/BannerTypeCarousel';
+import { CreateBannerTypeModal, CREATE_TYPE_PATH, buildCreateExamples, type CreateType } from '../components/CreateBannerTypeModal';
 import { UserAvatar } from '../components/UserAvatar';
 import { getUserDisplayName, getUserAvatarUrl, formatStoredName } from '../utils/userDisplay';
 
@@ -84,7 +83,8 @@ export function Home({ session }: HomeProps) {
 
                 // Process Activities from kv_store
                 // Build lookup sets of existing banner/asset IDs to filter out stale activities
-                const existingBannerIds = new Set(banners.map(b => b.id));
+                // Test (Dev mode) banners are left out, so their activity never shows on Home
+                const existingBannerIds = new Set(banners.filter(b => !(b as any).is_test).map(b => b.id));
                 const existingAssetIds = new Set(assets.map(a => a.id));
 
                 const formattedActivities: ActivityItem[] = activities
@@ -173,13 +173,9 @@ export function Home({ session }: HomeProps) {
         setIsCreateModalOpen(true);
     };
 
-    const handleSelectBannerType = (type: 'promo' | 'entry-point') => {
+    const handleSelectBannerType = (type: CreateType) => {
         setIsCreateModalOpen(false);
-        if (type === 'promo') {
-            navigate('/banners/promo-banner/create');
-        } else {
-            navigate('/banners/product-entry-point/create');
-        }
+        navigate(CREATE_TYPE_PATH[type]);
     };
 
     const handleResumeDraft = (id: string, category: string) => {
@@ -269,7 +265,7 @@ export function Home({ session }: HomeProps) {
                         >
                             <div className="flex items-center gap-2">
                                 <Plus className="w-5 h-5" />
-                                Create New Banner
+                                Create New
                             </div>
                         </TiketButton>
                     </div>
@@ -416,38 +412,13 @@ export function Home({ session }: HomeProps) {
             </div>
 
             {/* CREATE BANNER TYPE MODAL */}
-            {/* Prepare real banner data for carousel */}
-            {(() => {
-                // Filter and prepare Promo Banner examples
-                const recentPromoBanners: CarouselItem[] = allBanners
-                    .filter(b => b.category === 'Promo Banner' && b.status === 'published' && (b as any).form_data)
-                    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-                    .slice(0, 5)
-                    .map(b => ({
-                        formData: (b as any).form_data as BannerFormData,
-                        imageUrl: b.imageUrl // Use the saved thumbnail
-                    }));
-
-                // Filter and prepare Product Entry Point examples
-                const recentEntryBanners: CarouselItem[] = allBanners
-                    .filter(b => b.category === 'Product Entry Point' && b.status === 'published' && (b as any).form_data)
-                    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())
-                    .slice(0, 5)
-                    .map(b => ({
-                        formData: (b as any).form_data as BannerFormData,
-                        imageUrl: b.imageUrl // Use the saved thumbnail
-                    }));
-
-                return (
-                    <CreateBannerTypeModal 
-                        isOpen={isCreateModalOpen}
-                        onClose={() => setIsCreateModalOpen(false)}
-                        onSelectType={handleSelectBannerType}
-                        promoExamples={recentPromoBanners}
-                        entryExamples={recentEntryBanners}
-                    />
-                );
-            })()}
+            {/* Previews: recent published examples per type (TTD: the showcase projects) */}
+            <CreateBannerTypeModal
+                isOpen={isCreateModalOpen}
+                onClose={() => setIsCreateModalOpen(false)}
+                onSelectType={handleSelectBannerType}
+                examples={buildCreateExamples(allBanners)}
+            />
         </div>
     );
 }

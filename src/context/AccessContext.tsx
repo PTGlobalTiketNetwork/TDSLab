@@ -1,9 +1,12 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { supabase } from '../utils/supabase/client';
-import { AccessService, type AccessState } from '../services/accessService';
+import { AccessService, type AccessState, type ApprovalSettings } from '../services/accessService';
+import { setShowTestData } from '../services/bannerService';
 
 const BOOTSTRAP_ADMIN_EMAIL = 'ryan.setiawan@tiket.com';
-const defaultAccess: AccessState & { loading: boolean; error: string | null; refresh: () => Promise<void> } = { role: null, isWhitelisted: false, isAdmin: false, loading: true, error: null, refresh: async () => {} };
+// Matches the server default (settings:approval): approval is off until an admin turns it on.
+const DEFAULT_APPROVAL_SETTINGS: ApprovalSettings = { 'TTD Promo Asset': { enabled: false } };
+const defaultAccess: AccessState & { devModeActive: boolean; approvalSettings: ApprovalSettings; loading: boolean; error: string | null; refresh: () => Promise<void> } = { role: null, isWhitelisted: false, isAdmin: false, isIllustrator: false, illustratorCategories: [], devModeActive: false, approvalSettings: DEFAULT_APPROVAL_SETTINGS, loading: true, error: null, refresh: async () => {} };
 const AccessContext = createContext(defaultAccess);
 
 export function AccessProvider({ children }: { children: React.ReactNode }) {
@@ -12,13 +15,21 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
     const { data: { session } } = await supabase.auth.getSession();
     if (!session?.access_token) { setState({ ...defaultAccess, loading: false, refresh }); return; }
     try {
-      const access = await AccessService.getMe(session.access_token);
-      setState({ ...access, loading: false, error: null, refresh });
+      const [access, approvalSettings, devMode] = await Promise.all([
+        AccessService.getMe(session.access_token),
+        AccessService.getApprovalSettings(session.access_token).catch(() => DEFAULT_APPROVAL_SETTINGS),
+        AccessService.getDevMode(session.access_token).catch(() => ({ active: false })),
+      ]);
+      const devModeActive = Boolean(devMode?.active);
+      setShowTestData(devModeActive);
+      // An older server (not yet deployed with the approval workflow) omits these fields: default them safely.
+      const illustratorCategories = Array.isArray(access.illustratorCategories) ? access.illustratorCategories : [];
+      setState({ ...access, illustratorCategories, isIllustrator: illustratorCategories.length > 0, devModeActive, approvalSettings: approvalSettings || DEFAULT_APPROVAL_SETTINGS, loading: false, error: null, refresh });
     } catch (error) {
       // Access checks can briefly fail during auth-token hydration or in an embedded
       // preview. Do not surface a noisy console error or collapse the UI while retrying.
       if (session.user.email?.toLowerCase() === BOOTSTRAP_ADMIN_EMAIL) {
-        setState({ role: 'admin', isWhitelisted: true, isAdmin: true, loading: false, error: null, refresh });
+        setState({ role: 'admin', isWhitelisted: true, isAdmin: true, isIllustrator: false, illustratorCategories: [], devModeActive: false, approvalSettings: DEFAULT_APPROVAL_SETTINGS, loading: false, error: null, refresh });
       } else {
         setState({ ...defaultAccess, loading: false, error: null, refresh });
       }

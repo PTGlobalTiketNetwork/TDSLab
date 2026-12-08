@@ -4,7 +4,7 @@ import { Banner, ViewMode, ToastMessage } from '../../types/banner';
 import { MainContent } from '../components/MainContent';
 import { InspectorPanel } from '../components/InspectorPanel';
 import { DeleteModal } from '../components/DeleteModal';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { Session } from '@supabase/supabase-js';
 import { supabase } from '../../utils/supabase/client';
 import { toast } from 'sonner';
@@ -15,7 +15,10 @@ import { OffscreenBannerRenderer, OffscreenBannerRendererHandle } from '../compo
 import { handoffStore } from '../../utils/indexedDB';
 import { buildDlpZipManifest, dlpZipBaseName, buildTtdZipParams, listSetBanners } from '../utils/bannerCapture';
 import { TiketTabs } from '../components/ui/TiketTabs';
+import { DATA_CHANGED_EVENT } from '../components/NotificationBell';
 import { getBannerCategory } from '../components/CategoryBadge';
+import { useAccess } from '../../context/AccessContext';
+import { canExport, canPublish, requiresApproval, approvalTabOf, isMyDraft, APPROVAL_TABS, APPROVAL_CATEGORIES, type ApprovalTab } from '../../utils/approvalPolicy';
 import { needsMigration, SETTINGS_VERSION } from '../components/create-banner/settingsVersion';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../components/ui/alert-dialog';
 
@@ -111,19 +114,56 @@ export function BannerListPage({
     'product-entry-point': 'Product Entry Point',
     'dlp-assets': 'DLP Assets',
     'ttd-promo-asset': 'TTD Promo Asset',
-    'drafts': 'Drafts'
+    'drafts': 'Drafts',
+    'approval': 'Approval'
   };
 
   const activeCategory = categorySlug ? categoryMap[categorySlug] : 'Promo Banner';
   const isDraftsPage = activeCategory === 'Drafts';
+  const isApprovalPage = activeCategory === 'Approval';
+  // Drafts and Approval list work in progress across categories (not published banners of one category)
+  const isWorkPage = isDraftsPage || isApprovalPage;
   const isTtdPage = activeCategory === 'TTD Promo Asset';
   const [templateFilter, setTemplateFilter] = useState<string[]>([]);
   useEffect(() => { setTemplateFilter([]); }, [categorySlug]);
 
-  // Drafts page: category tab ('all' or a category name)
+  // Drafts / Approval pages: category chip ('all' or a category name)
   const DRAFT_TAB_CATEGORIES = ['Promo Banner', 'Product Entry Point', 'DLP Assets', 'TTD Promo Asset'];
-  const [draftTab, setDraftTab] = useState<string>('all');
-  useEffect(() => { setDraftTab('all'); }, [categorySlug]);
+  const [categoryFilter, setCategoryFilter] = useState<string[]>([]); // empty = all
+  useEffect(() => { setCategoryFilter([]); }, [categorySlug]);
+
+  // Illustrator approval (TTD Promo Asset)
+  const { isAdmin, illustratorCategories, approvalSettings, devModeActive, loading: accessLoading } = useAccess();
+  const approvalActor = useMemo(() => ({ isAdmin, illustratorCategories }), [isAdmin, illustratorCategories]);
+  const isIllustrator = illustratorCategories.length > 0;
+  const myId = session?.user?.id;
+  // Drafts: my drafts (incl. sent back with "Request changes"). Approval: to review (illustrators) / my submitted / my approved.
+  // Same rules as the sidebar counts in App.tsx (utils/approvalPolicy.ts).
+  const isInProgress = (b: Banner) =>
+    isDraftsPage ? isMyDraft(b, myId) : isApprovalPage ? approvalTabOf(b, myId, approvalActor) !== null : false;
+  // Approval tab lives in the URL (?tab=) so notifications and "Submit for approval" can open the right one
+  const tabParam = searchParams.get('tab') as ApprovalTab | null;
+  const approvalCounts = useMemo(() => {
+    const counts: Record<ApprovalTab, number> = { to_review: 0, changes: 0, submitted: 0, approved: 0 };
+    banners.forEach(b => { const tab = approvalTabOf(b, myId, approvalActor); if (tab) counts[tab]++; });
+    return counts;
+  }, [banners, myId, approvalActor]);
+  // Tabs that make sense for me: "To review" for illustrators; "Submitted" / "Approved" for people who have to submit
+  // (admins and illustrators skip the gate, so they never submit). A tab that has items is always shown.
+  const mustSubmitSomewhere = APPROVAL_CATEGORIES.some(cat => requiresApproval(cat, approvalActor, approvalSettings));
+  // "Approved" only holds assets approved before approving started to publish them, so it shows only when it has items
+  const visibleApprovalTabs = APPROVAL_TABS.filter(t =>
+    approvalCounts[t.id] > 0 || (t.id === 'to_review' || t.id === 'changes' ? isIllustrator : t.id === 'submitted' ? mustSubmitSomewhere : false));
+  const approvalTab: ApprovalTab = (() => {
+    const allowed = visibleApprovalTabs.map(t => t.id);
+    if (tabParam && allowed.includes(tabParam)) return tabParam;
+    // Default: the first tab that has something in it (an illustrator lands on To review when there is work)
+    return allowed.find(id => approvalCounts[id] > 0) || allowed[0] || 'to_review';
+  })();
+  const setApprovalTab = (tab: string) => {
+    setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('tab', tab); return next; }, { replace: true });
+  };
+  const canExportBanner = (b: Banner) => canExport(b, approvalActor, approvalSettings);
 
   // Load Banners
   useEffect(() => {
@@ -153,6 +193,29 @@ export function BannerListPage({
         supabase.removeChannel(channel);
       };
     }
+  }, [session?.user?.id]);
+
+  // Test records are only visible once Dev mode status is known: reload the list when it changes
+  const firstDevModeRun = useRef(true);
+  useEffect(() => {
+    if (accessLoading) return;
+    if (firstDevModeRun.current) { firstDevModeRun.current = false; }
+    if (session?.user?.id) loadBanners();
+  }, [devModeActive, accessLoading]);
+
+  // This page is one component for every list (categories, Drafts, Approval): reload on every navigation
+  // (menu click, notification click) so an asset approved / published meanwhile shows without a page refresh
+  const location = useLocation();
+  const firstNavigation = useRef(true);
+  useEffect(() => {
+    if (firstNavigation.current) { firstNavigation.current = false; return; }
+    if (session?.user?.id) loadBanners();
+  }, [location.key]);
+  // Something changed for me on the server (the notification bell got a realtime ping): refresh in place
+  useEffect(() => {
+    const onChanged = () => { if (session?.user?.id) loadBanners(); };
+    window.addEventListener(DATA_CHANGED_EVENT, onChanged);
+    return () => window.removeEventListener(DATA_CHANGED_EVENT, onChanged);
   }, [session?.user?.id]);
 
   const handleRealtimeUpdate = (updatedBanner: Banner) => {
@@ -195,11 +258,14 @@ export function BannerListPage({
       }, 2000);
   };
 
+  const hasLoadedRef = useRef(false);
   const loadBanners = async () => {
     try {
-      setIsLoading(true);
+      // Skeleton only for the first load; later reloads keep showing the current list until the new one arrives
+      if (!hasLoadedRef.current) setIsLoading(true);
       const data = await BannerService.listBanners();
       setBanners(data);
+      hasLoadedRef.current = true;
     } catch (error) {
       console.error('Failed to load banners:', error);
       toast.custom((id) => (
@@ -218,10 +284,11 @@ export function BannerListPage({
   const filteredBanners = useMemo(() => {
     let filtered = [...banners];
 
-    if (activeCategory === 'Drafts') {
-      filtered = filtered.filter(b => b.status === 'draft' && b.createdBy === session?.user.id);
-      if (draftTab !== 'all') {
-        filtered = filtered.filter(b => getBannerCategory(b) === draftTab);
+    if (isWorkPage) {
+      filtered = filtered.filter(isInProgress);
+      if (isApprovalPage) filtered = filtered.filter(b => approvalTabOf(b, myId, approvalActor) === approvalTab);
+      if (categoryFilter.length > 0) {
+        filtered = filtered.filter(b => categoryFilter.includes(getBannerCategory(b)));
       }
     } else {
       filtered = filtered.filter(b => b.status === 'published');
@@ -276,15 +343,15 @@ export function BannerListPage({
     });
 
     return filtered;
-  }, [banners, searchQuery, activeCategory, session, verticalFilter, ratioFilter, sortBy, draftTab, isTtdPage, templateFilter]);
+  }, [banners, searchQuery, activeCategory, session, verticalFilter, ratioFilter, sortBy, categoryFilter, isTtdPage, templateFilter, approvalTab, approvalActor, isWorkPage, isApprovalPage, myId]);
 
   // DYNAMIC FACETING: Extract unique ratios and verticals from CURRENT page category
   const { availableRatios, availableVerticals } = useMemo(() => {
     let baseBanners = [...banners];
     
     // Filter by category first (before applying user filters)
-    if (activeCategory === 'Drafts') {
-      baseBanners = baseBanners.filter(b => b.status === 'draft' && b.createdBy === session?.user.id);
+    if (isWorkPage) {
+      baseBanners = baseBanners.filter(isInProgress);
     } else {
       baseBanners = baseBanners.filter(b => b.status === 'published');
       if (activeCategory) {
@@ -657,6 +724,10 @@ export function BannerListPage({
   };
 
   const handleDownload = async (banner: Banner, scaleFactor: number = 1) => {
+      if (!canExportBanner(banner)) {
+        toast.custom((id) => <TiketSnackbar id={id} message="Waiting for illustrator approval" variant="error" />);
+        return;
+      }
       const cat = getBannerCategory(banner);
       if ((cat === 'DLP Assets' && banner.form_data?.dlp) || (cat === 'TTD Promo Asset' && banner.form_data?.ttd)) {
         setDownloadChoice({ banner, scaleFactor });
@@ -823,7 +894,12 @@ export function BannerListPage({
   };
 
   const handleBulkDownload = async (bulkBanners: Banner[]) => {
-    const downloadable = bulkBanners.filter(b => b.form_data || b.imageUrl);
+    const withImages = bulkBanners.filter(b => b.form_data || b.imageUrl);
+    const downloadable = withImages.filter(canExportBanner);
+    const skipped = withImages.length - downloadable.length;
+    if (skipped > 0) {
+      toast.custom((id) => <TiketSnackbar id={id} message={`${skipped} banner(s) skipped: waiting for illustrator approval`} />);
+    }
     if (downloadable.length === 0) {
       toast.custom((id) => <TiketSnackbar id={id} message="None of the selected banners have images" variant="error" />);
       return;
@@ -871,7 +947,11 @@ export function BannerListPage({
   };
 
   const handleBulkPublish = async (bulkBanners: Banner[]) => {
-    const drafts = bulkBanners.filter(b => b.status === 'draft');
+    const allDrafts = bulkBanners.filter(b => b.status === 'draft' || b.status === 'approved');
+    const drafts = allDrafts.filter(b => canPublish(b, approvalActor, approvalSettings));
+    if (allDrafts.length > drafts.length) {
+      toast.custom((id) => <TiketSnackbar id={id} message={`${allDrafts.length - drafts.length} item(s) skipped: they need illustrator approval first`} />);
+    }
     if (drafts.length === 0) return;
     try {
       await Promise.allSettled(
@@ -895,24 +975,25 @@ export function BannerListPage({
 
   const selectedBanner = banners.find(b => b.id === selectedBannerId) || null;
 
-  // Draft counts per category tab (before user filters)
-  const draftTabItems = useMemo(() => {
-    if (!isDraftsPage) return [];
-    const drafts = banners.filter(b => b.status === 'draft' && b.createdBy === session?.user.id);
-    const items = [{ id: 'all', label: `All (${drafts.length})` }];
-    for (const cat of DRAFT_TAB_CATEGORIES) {
-      const count = drafts.filter(b => getBannerCategory(b) === cat).length;
-      if (count > 0) items.push({ id: cat, label: `${cat} (${count})` });
-    }
-    return items;
-  }, [banners, isDraftsPage, session]);
+  // Approval page tabs: To review (illustrators only) / Submitted / Approved, counts across all categories
+  const approvalTabItems = isApprovalPage
+    ? visibleApprovalTabs.map(t => ({ id: t.id, label: `${t.label} (${approvalCounts[t.id]})` }))
+    : [];
 
-  // If the active tab disappears (e.g. last draft of that type deleted), fall back to All
+  // Category dropdown (Drafts / Approval), default "All Category".
+  // Approval: only the categories with illustrator approval (TTD Promo Asset for now). Drafts: categories I have drafts in.
+  const categoryOptions = useMemo(() => {
+    if (!isWorkPage) return [];
+    const cats: string[] = isApprovalPage
+      ? [...APPROVAL_CATEGORIES]
+      : DRAFT_TAB_CATEGORIES.filter(cat => banners.some(b => isInProgress(b) && getBannerCategory(b) === cat));
+    return cats;
+  }, [banners, isWorkPage, isApprovalPage, myId]);
+
+  // If the selected category is no longer offered, fall back to All
   useEffect(() => {
-    if (draftTab !== 'all' && draftTabItems.length > 0 && !draftTabItems.some(i => i.id === draftTab)) {
-      setDraftTab('all');
-    }
-  }, [draftTabItems, draftTab]);
+    if (categoryFilter.some(c => !categoryOptions.includes(c))) setCategoryFilter(categoryFilter.filter(c => categoryOptions.includes(c)));
+  }, [categoryOptions, categoryFilter]);
 
   // Track presence for all visible banners
   const bannerIds = useMemo(() => filteredBanners.map(b => b.id), [filteredBanners]);
@@ -955,12 +1036,14 @@ export function BannerListPage({
           onBulkMoveToDrafts={handleBulkMoveToDrafts}
           onBulkPublish={handleBulkPublish}
           onClearSelection={clearMultiSelect}
-          showCategoryBadge={isDraftsPage}
-          headerSlot={isDraftsPage && draftTabItems.length > 0 ? (
+          showCategoryBadge={isWorkPage}
+          {...(isWorkPage ? { categoryFilter, onCategoryFilterChange: (f: string[]) => { setCategoryFilter(f); clearMultiSelect(); }, categoryOptions } : {})}
+          headerSlot={approvalTabItems.length > 1 ? (
+            // Only one tab that applies to me (e.g. an illustrator who never submits): no tab row at all
             <TiketTabs
-              items={draftTabItems}
-              activeId={draftTab}
-              onChange={(id) => { setDraftTab(id); clearMultiSelect(); }}
+              items={approvalTabItems}
+              activeId={approvalTab}
+              onChange={(id) => { setApprovalTab(id); clearMultiSelect(); }}
             />
           ) : undefined}
         />
@@ -1076,6 +1159,7 @@ export function BannerListPage({
           onBulkMoveToDrafts={handleBulkMoveToDrafts}
           onBulkPublish={handleBulkPublish}
           onClearSelection={clearMultiSelect}
+          onApprovalChanged={() => { void loadBanners(); onDataChange?.(); }}
           session={session}
           renderer={offscreenRendererRef}
         />

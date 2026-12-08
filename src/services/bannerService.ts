@@ -48,7 +48,7 @@ export interface CreateBannerDTO {
   id?: string;
   name: string;
   category: string;
-  status: 'published' | 'draft';
+  status: 'published' | 'draft' | 'ready_for_approval' | 'approved';
   form_data: any; // Raw wizard state
   image_url_en?: string;
   image_url_id?: string;
@@ -65,7 +65,14 @@ export interface CreateBannerDTO {
   last_edited_by_id?: string;
   last_edited_by_name?: string;
   updated_at?: string;
+  is_test?: boolean;
 }
+
+// Test data is created and hidden by Dev mode (Settings > Dev Mode, decided by the server when a record is created).
+// People who have Dev mode switched on can see test records; everyone else never does, and Analytics always skips them.
+let showTestData = false;
+export const setShowTestData = (show: boolean) => { showTestData = show; };
+const hideTestData = <T extends { is_test?: boolean }>(items: T[]): T[] => (showTestData ? items : items.filter((i) => !i.is_test));
 
 // While a create flow is open, every save also records the active time spent so far
 function withCreationTime(banner: { metadata?: any }) {
@@ -117,7 +124,7 @@ export const BannerService = {
       throw new Error('Failed to fetch banners');
     }
     
-    const data = await response.json();
+    const data = hideTestData(await response.json() as any[]);
     // Map backend format to Banner type if needed
     // Assuming backend returns objects that match CreateBannerDTO + id, timestamps
     return data.map((item: any) => ({
@@ -153,7 +160,8 @@ export const BannerService = {
     const response = await fetchWithRetry(`${SERVER_URL}/banners`, {
       method: 'POST',
       headers: {
-        'Authorization': `Bearer ${publicAnonKey}`,
+        // Real session token: the server checks the caller's role for the approval gate
+        'Authorization': `Bearer ${await getAuthToken()}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(payload),
@@ -240,7 +248,7 @@ export const BannerService = {
     const response = await fetchWithRetry(`${SERVER_URL}/banners/${id}`, {
       method: 'PUT',
       headers: {
-        'Authorization': `Bearer ${publicAnonKey}`,
+        'Authorization': `Bearer ${await getAuthToken()}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(payload),
@@ -270,6 +278,47 @@ export const BannerService = {
     }
 
     return savedData;
+  },
+
+  async submitForApproval(id: string): Promise<any> {
+    const response = await fetchWithRetry(`${SERVER_URL}/banners/${id}/submit-approval`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${await getAuthToken()}`, 'Content-Type': 'application/json' },
+    });
+    if (!response.ok) {
+      let errMessage = `Server error ${response.status}`;
+      try { const err = await response.json(); errMessage = err.error || errMessage; } catch {}
+      throw new Error(errMessage);
+    }
+    return response.json();
+  },
+
+  /** Illustrator "Looks good" on minor changes published without approval */
+  async ackChanges(id: string): Promise<any> {
+    const response = await fetchWithRetry(`${SERVER_URL}/banners/${id}/ack-changes`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${await getAuthToken()}`, 'Content-Type': 'application/json' },
+    });
+    if (!response.ok) {
+      let errMessage = `Server error ${response.status}`;
+      try { const err = await response.json(); errMessage = err.error || errMessage; } catch {}
+      throw new Error(errMessage);
+    }
+    return response.json();
+  },
+
+  async reviewBanner(id: string, decision: 'approved' | 'changes_requested', note?: string): Promise<any> {
+    const response = await fetchWithRetry(`${SERVER_URL}/banners/${id}/review`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${await getAuthToken()}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ decision, note }),
+    });
+    if (!response.ok) {
+      let errMessage = `Server error ${response.status}`;
+      try { const err = await response.json(); errMessage = err.error || errMessage; } catch {}
+      throw new Error(errMessage);
+    }
+    return response.json();
   },
 
   async deleteBanner(id: string): Promise<void> {
@@ -429,7 +478,8 @@ export const BannerService = {
         return [];
       }
 
-      return response.json();
+      // Home > Recent Activity never shows test (Dev mode) activity, not even to people in Dev mode
+      return (await response.json() as any[]).filter((a) => !a.is_test);
     } catch (error) {
       console.error('Failed to fetch activities:', error);
       return [];

@@ -9,6 +9,10 @@ import RevIcFreeFuelTollParking from '../../imports/RevIcFreeFuelTollParking';
 import { User, BarChart3 } from 'lucide-react';
 import { useMenuVisibility, ManagedMenuItem } from '../../context/MenuVisibilityContext';
 import { UserAvatar } from './UserAvatar';
+import { NotificationBell } from './NotificationBell';
+
+// Sub-menus that live under Settings (keeps the Settings group highlighted/expanded for all of them)
+const SETTINGS_ITEMS = ['AI Models', 'Access Management', 'Menu Management', 'Dev Mode'];
 
 interface SidebarProps {
   userName?: string;
@@ -17,6 +21,12 @@ interface SidebarProps {
   onToggleCollapse?: (collapsed: boolean) => void;
   onLogout?: () => void;
   draftCount?: number;
+  /** Approval items that need me (to review + approved, ready to publish) */
+  approvalCount?: number;
+  /** Approval switched on for a category, or I have items in the approval flow */
+  showApproval?: boolean;
+  /** "Review" for admins / illustrators, otherwise "My submissions" */
+  approvalLabel?: string;
   activeItem?: string;
   onSelectItem?: (item: string) => void;
   bannerCounts?: Record<string, number>;
@@ -179,6 +189,9 @@ export function Sidebar({
   onToggleCollapse, 
   onLogout,
   draftCount = 0,
+  approvalCount = 0,
+  showApproval = false,
+  approvalLabel = 'Approval',
   activeItem = 'Promo Banner',
   onSelectItem,
   bannerCounts = {},
@@ -207,7 +220,7 @@ export function Sidebar({
       setIsLogoAssetsExpanded(true);
     } else if (activeItem === 'Image Generation' || activeItem === 'Generative Resize' || activeItem === 'Banner Translate') {
       setIsToolsExpanded(true);
-    } else if (activeItem === 'AI Models' || activeItem === 'Access Management' || activeItem === 'Menu Management') {
+    } else if (SETTINGS_ITEMS.includes(activeItem)) {
       setIsSettingsExpanded(true);
     }
   }, [activeItem]);
@@ -285,12 +298,22 @@ export function Sidebar({
         </div>
 
         {/* Drafts */}
-        {!isCollapsed && draftCount > 0 && (
+        {!isCollapsed && (draftCount > 0 || activeItem === 'Drafts') && (
            <SubMenuItem 
              label="Drafts" 
              isActive={activeItem === 'Drafts'} 
              onClick={() => onSelectItem?.('Drafts')}
              count={draftCount}
+           />
+        )}
+
+        {/* Approval (illustrator approval flow) */}
+        {!isCollapsed && (showApproval || activeItem === 'Approval') && (
+           <SubMenuItem
+             label={approvalLabel}
+             isActive={activeItem === 'Approval'}
+             onClick={() => onSelectItem?.('Approval')}
+             count={approvalCount}
            />
         )}
 
@@ -592,11 +615,11 @@ export function Sidebar({
                 }`}
               >
                 <div className="size-[20px] shrink-0">
-                    <TdsIcSetting color={(activeItem === 'AI Models' || activeItem === 'Access Management') ? "#007BFF" : "#4D4F56"} />
+                    <TdsIcSetting color={SETTINGS_ITEMS.includes(activeItem) ? "#007BFF" : "#4D4F56"} />
                 </div>
                 {!isCollapsed && (
                   <>
-                    <p className={`${(activeItem === 'AI Models' || activeItem === 'Access Management') ? 'font-bold text-[#007BFF]' : 'font-normal text-[#303135]'} leading-[20px] text-[14px] w-[176px] text-left`}>
+                    <p className={`${SETTINGS_ITEMS.includes(activeItem) ? 'font-bold text-[#007BFF]' : 'font-normal text-[#303135]'} leading-[20px] text-[14px] w-[176px] text-left`}>
                       Settings
                     </p>
                     {isSettingsExpanded ? <TdsIcChevronUp /> : <IcChevronDownNavigation />}
@@ -605,7 +628,7 @@ export function Sidebar({
               </button>
             </div>
              {/* Active Indicator Bar for Settings */}
-             <div className={`[grid-area:1_/_1] ${(activeItem === 'AI Models' || activeItem === 'Access Management' || activeItem === 'Menu Management') ? 'bg-[#007BFF]' : 'bg-transparent'} h-[40px] ml-0 mt-0 w-[4px]`} />
+             <div className={`[grid-area:1_/_1] ${(SETTINGS_ITEMS.includes(activeItem)) ? 'bg-[#007BFF]' : 'bg-transparent'} h-[40px] ml-0 mt-0 w-[4px]`} />
           </div>
 
           {/* Settings Sub-menu */}
@@ -614,15 +637,19 @@ export function Sidebar({
               <SubMenuItem label="AI Models" isActive={activeItem === 'AI Models'} onClick={() => onSelectItem?.('AI Models')} />
               <SubMenuItem label="Access Management" isActive={activeItem === 'Access Management'} onClick={() => onSelectItem?.('Access Management')} />
               <SubMenuItem label="Menu Management" isActive={activeItem === 'Menu Management'} onClick={() => onSelectItem?.('Menu Management')} />
+              <SubMenuItem label="Dev Mode" isActive={activeItem === 'Dev Mode'} onClick={() => onSelectItem?.('Dev Mode')} />
             </div>
           )}
         </div>}
       </div>
     </div>
 
+      {/* Notifications: always shown, directly above User Info */}
+      <NotificationBell isCollapsed={isCollapsed} />
+
       {/* User Info */}
       {!isCollapsed && (
-        <div className="shrink-0 pl-[28px] pr-[16px] pb-[20px] pt-2 w-full bg-white z-10" ref={userMenuRef}>
+        <div className="shrink-0 pl-[28px] pr-[16px] pb-[20px] pt-[20px] w-full bg-white z-10" ref={userMenuRef}>
           <div 
             className="cursor-pointer relative"
             onClick={() => setShowUserMenu(!showUserMenu)}

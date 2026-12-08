@@ -1,4 +1,6 @@
 import { CategoryBadge, getBannerCategory } from './CategoryBadge';
+import { ApprovalStatusBadge } from './ApprovalPanel';
+import { isChangesRequested } from '../../utils/approvalPolicy';
 import { Banner } from '../../types/banner';
 import { listSetBanners } from '../utils/bannerCapture';
 import { ImageWithFallback } from './figma/ImageWithFallback';
@@ -187,9 +189,10 @@ export function BannerCard({ banner, isSelected, onClick, activeEditors, classNa
             </div>
           )}
         </div>
-        {showCategoryBadge && (
-          <div className="flex -mt-[8px]">
-            <CategoryBadge category={getBannerCategory(banner)} />
+        {(showCategoryBadge || banner.status === 'ready_for_approval' || banner.status === 'approved' || isChangesRequested(banner)) && (
+          <div className="flex flex-wrap gap-[4px] -mt-[8px]">
+            {showCategoryBadge && <CategoryBadge category={getBannerCategory(banner)} />}
+            <ApprovalStatusBadge status={banner.status} decision={banner.approval?.decision} />
           </div>
         )}
       </div>

@@ -79,7 +79,13 @@ export function CreateBannerPage({ userName, userId, userAvatar }: CreateBannerP
     }
   };
 
-  const handleBack = (message?: string, destination?: 'drafts' | 'category') => {
+  const handleBack = (message?: string, destination?: 'drafts' | 'category' | 'approval' | 'reviewed') => {
+    if (destination === 'approval' || destination === 'reviewed') {
+      // Submitted: show it in Approval > Submitted. Adjusted & approved by an illustrator: back to the review queue.
+      navigate(destination === 'approval' ? '/banners/approval?tab=submitted' : '/banners/approval');
+      if (message) toast.custom((t) => <TiketSnackbar id={t} message={message} variant="default" />);
+      return;
+    }
     const targetSlug =
       destination === 'drafts'
         ? 'drafts'
@@ -101,7 +107,7 @@ export function CreateBannerPage({ userName, userId, userAvatar }: CreateBannerP
   }
 
   if (category === 'ttd-promo-asset') {
-    return <TtdPromoAssetFlow userName={userName} userId={userId} userAvatar={userAvatar} onBack={handleBack} initialData={initialData} editingId={editId || undefined} initialSeconds={initialSeconds} />;
+    return <TtdPromoAssetFlow userName={userName} userId={userId} userAvatar={userAvatar} onBack={handleBack} initialData={initialData} editingId={editId || undefined} initialSeconds={initialSeconds} reviewMode={!!editId && searchParams.get('review') === '1'} />;
   }
 
   if (category === 'dlp-assets') {
