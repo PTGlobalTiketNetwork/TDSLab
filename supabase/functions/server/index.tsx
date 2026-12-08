@@ -299,6 +299,15 @@ async function getDevMode(): Promise<DevModeSettings> {
   return { enabled: Boolean(stored?.enabled), userIds: Array.isArray(stored?.userIds) ? stored!.userIds! : [] };
 }
 const isDevModeActiveFor = (settings: DevModeSettings, userId?: string) => Boolean(userId && settings.enabled && settings.userIds.includes(userId));
+// Localhost: whatever is created from a local dev server (browser Origin http://localhost or 127.0.0.1) is test data too,
+// since dev and live share this backend. Browsers set Origin themselves, so page JS cannot fake it; a non-browser client
+// could, but the worst it does is keep its own records out of Analytics.
+function isLocalhostOrigin(c: any): boolean {
+  try {
+    const host = new URL(c.req.header("origin") || "").hostname;
+    return host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+  } catch { return false; }
+}
 
 app.get(`${ROUTE_PREFIX}/settings/devmode`, async (c) => {
   const user = await getAuthenticatedUser(c);
@@ -386,7 +395,16 @@ app.put(`${ROUTE_PREFIX}/settings/approval`, async (c) => {
 app.get(`${ROUTE_PREFIX}/notifications`, async (c) => {
   const user = await getAuthenticatedUser(c);
   if (!user) return c.json({ error: "Authentication required" }, 401);
-  const items = await kv.getByPrefix(`${NOTIF_PREFIX}${user.id}:`) as any[];
+  let items = await kv.getByPrefix(`${NOTIF_PREFIX}${user.id}:`) as any[];
+  // Notifications about test data (Dev mode / localhost) are only shown where test data is shown: to people in
+  // Dev mode and on localhost. Older notifications carry no flag, so their banner is checked as well.
+  const seesTestData = isLocalhostOrigin(c) || isDevModeActiveFor(await getDevMode(), user.id);
+  if (!seesTestData) {
+    const unflagged = [...new Set(items.filter((n) => !n.is_test && n.bannerId).map((n) => String(n.bannerId)))];
+    const banners = unflagged.length ? await kv.mget(unflagged.map((bid) => `banner:${bid}`)) : [];
+    const testIds = new Set(banners.filter((b: any) => b?.is_test).map((b: any) => String(b.id)));
+    items = items.filter((n) => !n.is_test && !testIds.has(String(n.bannerId)));
+  }
   items.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   return c.json(items.slice(0, 50));
 });
@@ -431,6 +449,7 @@ app.post(`${ROUTE_PREFIX}/banners/:id/submit-approval`, async (c) => {
     const illustrators = members.filter((m) => isIllustratorFor(m, banner.category) && m.userId !== user.id);
     await Promise.all(illustrators.map((m) => notify(m.userId, {
       type: "approval_requested", bannerId: id, bannerName: banner.name, actorName: submitterName,
+      ...(banner.is_test ? { is_test: true } : {}),
     })));
     await kv.set(`activity:${now}:${id}`, {
       user_id: user.id, user_name: submitterName, user_avatar: null, target_name: banner.name, target_type: "banner",
@@ -503,6 +522,7 @@ app.post(`${ROUTE_PREFIX}/banners/:id/review`, async (c) => {
     if (submitterId && submitterId !== user.id) {
       await notify(submitterId, {
         type: decision, bannerId: id, bannerName: banner.name, category: banner.category, actorName: reviewerName, ...(trimmedNote ? { note: trimmedNote } : {}),
+        ...(banner.is_test ? { is_test: true } : {}),
       });
     }
     await kv.set(`activity:${now}:${id}`, {
@@ -715,9 +735,12 @@ app.post(`${ROUTE_PREFIX}/banners`, async (c) => {
     if (existing) { if (existing.is_test) banner.is_test = true; else delete banner.is_test; }
     else {
       if (banner.is_test !== true) delete banner.is_test;
-      // Dev mode: a brand-new record created by a dev-mode user is test data, whatever the client sent.
-      const creator = await getAuthenticatedUser(c);
-      if (creator && isDevModeActiveFor(await getDevMode(), creator.id)) banner.is_test = true;
+      // Dev mode or localhost: a brand-new record is test data, whatever the client sent.
+      if (isLocalhostOrigin(c)) banner.is_test = true;
+      else {
+        const creator = await getAuthenticatedUser(c);
+        if (creator && isDevModeActiveFor(await getDevMode(), creator.id)) banner.is_test = true;
+      }
     }
     const denied = await enforceApprovalOnSave(c, banner, existing || null);
     if (denied) return denied;
@@ -917,6 +940,7 @@ app.put(`${ROUTE_PREFIX}/banners/:id`, async (c) => {
       await Promise.all(illustrators.map((m) => notify(m.userId, {
         type: "minor_change", bannerId: id, bannerName: banner.name, category: banner.category, actorName: changeNotice.byName,
         note: changeNotice.changes.join("\n"),
+        ...(banner.is_test ? { is_test: true } : {}),
       })));
     }
     

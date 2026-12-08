@@ -21,7 +21,8 @@ export function AccessProvider({ children }: { children: React.ReactNode }) {
         AccessService.getDevMode(session.access_token).catch(() => ({ active: false })),
       ]);
       const devModeActive = Boolean(devMode?.active);
-      setShowTestData(devModeActive);
+      // Localhost creates test data (server tags it), so it must also show it, or local creations vanish from lists
+      setShowTestData(devModeActive || import.meta.env.DEV);
       // An older server (not yet deployed with the approval workflow) omits these fields: default them safely.
       const illustratorCategories = Array.isArray(access.illustratorCategories) ? access.illustratorCategories : [];
       setState({ ...access, illustratorCategories, isIllustrator: illustratorCategories.length > 0, devModeActive, approvalSettings: approvalSettings || DEFAULT_APPROVAL_SETTINGS, loading: false, error: null, refresh });

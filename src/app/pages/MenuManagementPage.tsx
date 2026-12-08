@@ -2,6 +2,7 @@ import { toast } from 'sonner';
 import { TiketSnackbar } from '../components/ui/TiketSnackbar';
 import { useMenuVisibility, MANAGED_MENU_ITEMS, ManagedMenuItem, BADGE_CAPABLE_MENU_ITEMS } from '../../context/MenuVisibilityContext';
 import { Switch } from '../components/ui/switch';
+import { LayoutList, PanelLeft, Sparkles } from 'lucide-react';
 
 const MENU_DESCRIPTIONS: Record<ManagedMenuItem, string> = {
   'Promo Banner': 'Standard promotional banners for campaigns.',
@@ -63,44 +64,28 @@ export function MenuManagementPage(_props: { isSidebarCollapsed?: boolean }) {
     const canToggleBadge = BADGE_CAPABLE_MENU_ITEMS.includes(item);
 
     return (
-      <div key={item} className="flex flex-col gap-3 py-[18px] px-[24px]">
-        <div className="flex items-center justify-between">
-          <div className="flex flex-col gap-0.5">
-            <span className={`text-[14px] font-medium ${isOn ? 'text-[#303135]' : 'text-[#aeb2be]'}`}>
-              {MENU_LABELS[item]}
-            </span>
-            <span className="text-[12px] text-[#aeb2be]">{MENU_DESCRIPTIONS[item]}</span>
+      <div key={item} className="flex flex-col gap-3 px-6 py-5">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h3 className={`font-semibold ${isOn ? 'text-[#303135]' : 'text-[#aeb2be]'}`}>{MENU_LABELS[item]}</h3>
+            <p className="mt-1 text-sm text-[#71747d]">{MENU_DESCRIPTIONS[item]}</p>
           </div>
-          <div className="flex items-center gap-3 shrink-0 ml-4">
-            <span className={`text-[12px] font-medium ${isOn ? 'text-[#1a9e5f]' : 'text-[#aeb2be]'}`}>
+          <div className="flex shrink-0 items-center gap-3">
+            <span className={`text-sm font-semibold ${isOn ? 'text-[#1a9e5f]' : 'text-[#aeb2be]'}`}>
               {loading ? '—' : (isOn ? 'Visible' : 'Hidden')}
             </span>
-            <Switch
-              checked={isOn}
-              disabled={loading}
-              onCheckedChange={(val) => handleToggle(item, val)}
-            />
+            <Switch checked={isOn} disabled={loading} onCheckedChange={(val) => handleToggle(item, val)} />
           </div>
         </div>
         <div className="flex items-center gap-6">
-          <label className="flex items-center gap-2 cursor-pointer">
-            <Switch
-              className="scale-75"
-              checked={isAdminOnly}
-              disabled={loading}
-              onCheckedChange={(val) => handleAdminOnlyToggle(item, val)}
-            />
-            <span className="text-[12px] text-[#aeb2be]">Admin only</span>
+          <label className="flex cursor-pointer items-center gap-2">
+            <Switch className="scale-75" checked={isAdminOnly} disabled={loading} onCheckedChange={(val) => handleAdminOnlyToggle(item, val)} />
+            <span className="text-sm text-[#71747d]">Admin only</span>
           </label>
           {canToggleBadge && (
-            <label className="flex items-center gap-2 cursor-pointer">
-              <Switch
-                className="scale-75"
-                checked={hasNewBadge}
-                disabled={loading}
-                onCheckedChange={(val) => handleBadgeToggle(item, val)}
-              />
-              <span className="text-[12px] text-[#aeb2be]">"NEW" badge</span>
+            <label className="flex cursor-pointer items-center gap-2">
+              <Switch className="scale-75" checked={hasNewBadge} disabled={loading} onCheckedChange={(val) => handleBadgeToggle(item, val)} />
+              <span className="text-sm text-[#71747d]">"NEW" badge</span>
             </label>
           )}
         </div>
@@ -108,39 +93,44 @@ export function MenuManagementPage(_props: { isSidebarCollapsed?: boolean }) {
     );
   };
 
+  // Same page frame and card style as Access Management / Dev Mode.
   return (
-    <div className="p-8">
-      <div className="max-w-2xl mx-auto space-y-8">
-        {/* Header */}
-        <h1 className="text-[24px] font-bold text-[#303135]">Menu Management</h1>
+    <div className="mx-auto w-full max-w-6xl p-8 text-[#303135]">
+      <div className="mb-8 flex items-start justify-between">
+        <div>
+          <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-[#007BFF]">Settings / Menu management</p>
+          <h1 className="text-3xl font-bold">Menu management</h1>
+          <p className="mt-2 text-[#71747d]">Show, hide or restrict menus and features. Changes apply immediately to all users.</p>
+        </div>
+        <LayoutList className="size-10 text-[#007BFF]" />
+      </div>
 
-        {/* Banner menu items */}
-        <div className="bg-white rounded-[12px] shadow-[0px_2px_8px_0px_rgba(48,49,53,0.08)] overflow-hidden">
-          <div className="px-[24px] py-[16px] border-b border-[#f0f2f7]">
-            <h2 className="text-[14px] font-bold text-[#303135]">Banner Sub-Menu Items</h2>
-            <p className="text-[12px] text-[#aeb2be] mt-0.5">Toggle to show or hide each item in the Banners section.</p>
+      <div className="grid items-start gap-6 lg:grid-cols-[1.2fr_0.8fr]">
+        <section className="rounded-xl border border-[#d8dce8] bg-white">
+          <div className="border-b border-[#e9ebef] px-6 py-5">
+            <div className="flex items-center gap-2">
+              <PanelLeft className="size-5 text-[#007BFF]" />
+              <h2 className="text-lg font-bold">Banner sub-menu items</h2>
+            </div>
+            <p className="mt-1 text-sm text-[#71747d]">Toggle to show or hide each item in the Banners section.</p>
           </div>
-
-          <div className="divide-y divide-[#f0f2f7]">
+          <div className="divide-y divide-[#e9ebef]">
             {BANNER_MENU_ITEMS.map(renderRow)}
           </div>
-        </div>
+        </section>
 
-        {/* Feature items */}
-        <div className="bg-white rounded-[12px] shadow-[0px_2px_8px_0px_rgba(48,49,53,0.08)] overflow-hidden">
-          <div className="px-[24px] py-[16px] border-b border-[#f0f2f7]">
-            <h2 className="text-[14px] font-bold text-[#303135]">Fitur</h2>
-            <p className="text-[12px] text-[#aeb2be] mt-0.5">Toggle to show or hide each feature.</p>
+        <section className="rounded-xl border border-[#d8dce8] bg-white">
+          <div className="border-b border-[#e9ebef] px-6 py-5">
+            <div className="flex items-center gap-2">
+              <Sparkles className="size-5 text-[#007BFF]" />
+              <h2 className="text-lg font-bold">Features</h2>
+            </div>
+            <p className="mt-1 text-sm text-[#71747d]">Toggle to show or hide each feature.</p>
           </div>
-
-          <div className="divide-y divide-[#f0f2f7]">
+          <div className="divide-y divide-[#e9ebef]">
             {renderRow('Auto Translate')}
           </div>
-        </div>
-
-        <p className="text-[12px] text-[#aeb2be] text-center">
-          Changes apply immediately to all users. This setting is stored globally.
-        </p>
+        </section>
       </div>
     </div>
   );

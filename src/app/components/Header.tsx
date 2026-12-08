@@ -1,7 +1,8 @@
 import svgPaths from '../../imports/svg-gczgbzzrga';
 import svgPathsDropdown from '../../imports/svg-dropdown-chevron';
 import { X, LogOut, User as UserIcon } from 'lucide-react';
-import LogoTiketHorizontal from '../../imports/LogoTiketHorizontal-7-464';
+import LogoTdsLab from '@/app/components/LogoTdsLab';
+import { NotificationBell } from './NotificationBell';
 import { ReactNode, useState, useRef, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Avatar, AvatarFallback, AvatarImage } from './ui/avatar';
@@ -118,7 +119,7 @@ export function Header({
       {/* Logo or Title */}
       {showLogo ? (
         <div className="w-[168px] h-[42px] overflow-hidden shrink-0">
-          <LogoTiketHorizontal />
+          <LogoTdsLab />
         </div>
       ) : customTitle ? (
         <div className="shrink-0">
@@ -211,6 +212,9 @@ export function Header({
                     })}
                   </div>
                 )}
+
+                {/* Screens without the sidebar (create flows) still get notifications */}
+                <NotificationBell variant="header" />
 
                 <div className="flex items-center gap-3 relative" ref={menuRef}>
                     {!hasMultiplayerPresence && (
