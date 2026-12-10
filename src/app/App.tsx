@@ -1,6 +1,7 @@
 import { Home } from './pages/Home';
 import ProfilePage from './pages/ProfilePage';
 import { UpdatePasswordPage } from './pages/UpdatePasswordPage';
+import { TrashPage } from './pages/TrashPage';
 import { GenerativeResizePage } from './pages/GenerativeResizePage';
 import { BannerTranslatePage } from './pages/BannerTranslatePage';
 import { ImageGenerationPage } from './pages/ImageGenerationPage';
@@ -260,6 +261,9 @@ function AppContent() {
       if (path === '/analytics') {
           return 'Analytics';
       }
+      if (path === '/trash') {
+          return 'Trash';
+      }
       if (path === '/settings/menu') {
           return 'Menu Management';
       }
@@ -321,6 +325,7 @@ function AppContent() {
       };
 
       if (item === 'Analytics') { navigate('/analytics'); return; }
+      if (item === 'Trash') { navigate('/trash'); return; }
       if (item === 'AI Models') { navigate('/settings/ai-models'); return; }
       if (item === 'Access Management') { navigate('/settings/access'); return; }
       if (item === 'Menu Management') { navigate('/settings/menu'); return; }
@@ -472,12 +477,12 @@ function AppContent() {
           <Header
             title={activeSidebarItem === 'Approval' ? approvalMenuLabel : activeSidebarItem === 'Drafts' ? 'Drafts' : (sidebarItemDisplayLabels[activeSidebarItem] || activeSidebarItem)}
             customTitle={headerCustomTitle}
-            searchPlaceholder={isAssetMode ? "Search asset by name" : "Search banner by name"}
+            searchPlaceholder={isAssetMode ? "Search asset by name" : (["DLP Assets", "TTD Promo Asset"].includes(activeSidebarItem) ? "Search project by name" : activeSidebarItem === "Trash" ? "Search deleted items by name" : "Search banner by name")}
             createButtonText={isAssetMode ? "Add Asset" : activeSidebarItem === 'Drafts' ? "Create New" : (["DLP Assets", "TTD Promo Asset"].includes(activeSidebarItem) ? "Create New Project" : "Create New Banner")}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             // To review / Approval is a review queue: nothing to create there
-            onCreateNew={activeSidebarItem === 'Approval' ? undefined : handleCreateNew}
+            onCreateNew={activeSidebarItem === 'Approval' || activeSidebarItem === 'Trash' ? undefined : handleCreateNew}
             isSidebarCollapsed={isSidebarCollapsed}
             fullWidth={false}
             showLogo={false}
@@ -560,6 +565,7 @@ function AppContent() {
             element={<AccessGate><ImageGenerationPage isSidebarCollapsed={isSidebarCollapsed} session={session} /></AccessGate>} 
         />
 
+        <Route path="/trash" element={<TrashPage searchQuery={searchQuery} onDataChange={fetchCounts} />} />
         <Route path="/profile" element={<ProfilePage />} />
 
         <Route path="*" element={<Navigate to="/banners/promo-banner" replace />} />

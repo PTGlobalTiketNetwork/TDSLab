@@ -1,5 +1,6 @@
 import { X, Loader2 } from 'lucide-react';
 import { Banner } from '../../types/banner';
+import { itemNoun } from '../utils/itemNoun';
 
 interface DeleteModalProps {
   isOpen: boolean;
@@ -15,8 +16,11 @@ export function DeleteModal({ isOpen, banner, banners, onConfirm, onCancel, isLo
   if (!isOpen || (!banner && !isBulk)) return null;
 
   const count = isBulk ? banners.length : 1;
-  const title = isBulk ? `Delete ${count} Banners` : 'Delete Banner';
-  const buttonLabel = isBulk ? `Delete ${count} Banners` : 'Delete Banner';
+  const items = isBulk ? banners : [banner!];
+  const noun = itemNoun(items, count); // "project(s)" for DLP / TTD Promo Asset, "banner(s)" otherwise
+  const Noun = noun.charAt(0).toUpperCase() + noun.slice(1);
+  const title = isBulk ? `Delete ${count} ${Noun}` : `Delete ${Noun}`;
+  const buttonLabel = title;
 
   return (
     <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
@@ -37,8 +41,8 @@ export function DeleteModal({ isOpen, banner, banners, onConfirm, onCancel, isLo
         <div className="p-[24px]">
           <p className="text-[14px] text-[#4D4F56] mb-4">
             {isBulk
-              ? `Are you sure you want to delete these ${count} banners?`
-              : 'Are you sure you want to delete this banner?'}
+              ? `Are you sure you want to delete these ${count} ${noun}?`
+              : `Are you sure you want to delete this ${noun}?`}
           </p>
 
           {isBulk ? (
@@ -59,8 +63,8 @@ export function DeleteModal({ isOpen, banner, banners, onConfirm, onCancel, isLo
             </div>
           ) : null}
 
-          <p className="text-[14px] text-[#dc2626] mt-4">
-            This action cannot be undone.
+          <p className="text-[14px] text-[#4D4F56] mt-4">
+            {count === 1 ? 'It moves' : 'They move'} to Trash. You can restore {count === 1 ? 'it' : 'them'} from there within 30 days; after that {count === 1 ? 'it is' : 'they are'} deleted for good.
           </p>
         </div>
 

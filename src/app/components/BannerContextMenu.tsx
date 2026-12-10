@@ -15,6 +15,7 @@ import { Edit2, Scaling, Copy, Download, Trash2, FileDown, Send, X, TextCursorIn
 import { useAccess } from '../../context/AccessContext';
 import { DESKTOP_EXPORT_CAP_NOTE, cappedPixelRatio, isDesktopBannerRatio } from '../utils/bannerCapture';
 import { desktopCanvasHeight } from './create-banner/BannerDesktop51';
+import { itemNoun, canDeleteBanner } from '../utils/itemNoun';
 
 const DOWNLOAD_SCALES = [
   { factor: 1, label: '1x', description: 'Standard' },
@@ -58,7 +59,8 @@ export function BannerContextMenu({
   onBulkPublish,
   onClearSelection,
 }: BannerContextMenuProps) {
-  const { isWhitelisted } = useAccess();
+  const { isWhitelisted, isAdmin, userId } = useAccess();
+  const canDelete = canDeleteBanner(banner, userId ?? undefined, isAdmin);
   const hasFormData = !!(banner as any).form_data;
   const hasImage = !!banner.imageUrl;
   const nativeDims = useMemo(() => getNativeDimensions(banner), [banner]);
@@ -66,13 +68,13 @@ export function BannerContextMenu({
 
   const isBulk = bulkBanners && bulkBanners.length >= 2;
   const bulkCount = isBulk ? bulkBanners.length : 0;
+  const bulkDeletable = isBulk ? bulkBanners.filter(b => canDeleteBanner(b, userId ?? undefined, isAdmin)) : [];
   const bulkHasDuplicatable = isBulk && bulkBanners.some(b => b.form_data);
   const bulkHasDownloadable = isBulk && bulkBanners.some(b => b.imageUrl);
   const bulkHasPublished = isBulk && bulkBanners.some(b => b.status === 'published');
   const bulkHasDrafts = isBulk && bulkBanners.some(b => b.status === 'draft');
-  // DLP Assets projects aren't "banners" — use the category's own name when the whole selection is one category
-  const bulkCategories = isBulk ? [...new Set(bulkBanners.map(b => b.category).filter(Boolean))] : [];
-  const bulkNoun = bulkCategories.length === 1 ? (bulkCategories[0] === 'DLP Assets' ? 'DLP' : 'banners') : 'banners';
+  // DLP Assets / TTD Promo Asset entries are projects, not banners
+  const bulkNoun = isBulk ? itemNoun(bulkBanners) : 'banners';
 
   return (
     <ContextMenu>
@@ -135,16 +137,20 @@ export function BannerContextMenu({
               <span>Clear selection</span>
             </ContextMenuItem>
 
-            <ContextMenuSeparator />
-
-            <ContextMenuItem
-              variant="destructive"
-              onClick={(e) => { e.stopPropagation(); onBulkDelete?.(bulkBanners); }}
-              className="gap-3"
-            >
-              <Trash2 className="size-4" />
-              <span>Delete {bulkCount} {bulkNoun}</span>
-            </ContextMenuItem>
+            {/* Only your own items (admins: any) can be deleted */}
+            {bulkDeletable.length > 0 && (
+              <>
+                <ContextMenuSeparator />
+                <ContextMenuItem
+                  variant="destructive"
+                  onClick={(e) => { e.stopPropagation(); onBulkDelete?.(bulkDeletable); }}
+                  className="gap-3"
+                >
+                  <Trash2 className="size-4" />
+                  <span>Delete {bulkDeletable.length} {itemNoun(bulkDeletable)}</span>
+                </ContextMenuItem>
+              </>
+            )}
           </>
         ) : (
           <>
@@ -228,15 +234,17 @@ export function BannerContextMenu({
               </ContextMenuSubContent>
             </ContextMenuSub>
 
-            <ContextMenuItem
-              variant="destructive"
-              onClick={(e) => { e.stopPropagation(); onDelete?.(banner); }}
-              className="gap-3"
-            >
-              <Trash2 className="size-4" />
-              <span>Delete</span>
-              <ContextMenuShortcut>&#9003;</ContextMenuShortcut>
-            </ContextMenuItem>
+            {canDelete && (
+              <ContextMenuItem
+                variant="destructive"
+                onClick={(e) => { e.stopPropagation(); onDelete?.(banner); }}
+                className="gap-3"
+              >
+                <Trash2 className="size-4" />
+                <span>Delete</span>
+                <ContextMenuShortcut>&#9003;</ContextMenuShortcut>
+              </ContextMenuItem>
+            )}
           </>
         )}
       </ContextMenuContent>

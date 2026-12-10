@@ -319,6 +319,15 @@ export function Sidebar({
            />
         )}
 
+        {/* Trash: deleted banners / projects, kept 30 days */}
+        {!isCollapsed && (
+           <SubMenuItem
+             label="Trash"
+             isActive={activeItem === 'Trash'}
+             onClick={() => onSelectItem?.('Trash')}
+           />
+        )}
+
         {/* Banners (Group) */}
         <div className="bg-white flex flex-col items-start w-full">
           <div className="grid-cols-[max-content] grid-rows-[max-content] inline-grid leading-[0] place-items-start w-full">

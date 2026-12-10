@@ -993,7 +993,7 @@ export function CreateBanner({
   const discardAutoSavedDraft = async () => {
       autoSaveRef.current?.stop();
       const id = autoSavedNewId || (!editingId && draftExistsRef.current ? draftIdRef.current : undefined);
-      if (id) BannerService.deleteBanner(id).catch(err => console.error('Failed to delete auto-saved draft:', err));
+      if (id) BannerService.deleteBanner(id, { permanent: true }).catch(err => console.error('Failed to delete auto-saved draft:', err));
       if (editingId) { await autoSaveRef.current?.waitForIdle(); await original.restore(); }
   };
 

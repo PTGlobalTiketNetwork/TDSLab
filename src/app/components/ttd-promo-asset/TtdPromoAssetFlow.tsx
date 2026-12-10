@@ -210,6 +210,19 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
     const overlayUpdates: Partial<BannerFormData> = isDesktopItem(to)
       ? { desktopOverlayColor: overlayColor, desktopOverlay2Enabled: overlay2Enabled, desktopOverlayMode: overlayMode, desktopOverlaySolidCoverage: solidCoverage, desktopOverlaySolidOpacity: solidOpacity, desktopOverlaySolidFill: solidFill, desktopOverlaySolidGradientStops: solidGradientStops, desktopOverlaySolidGradientType: solidGradientType, desktopOverlaySolidGradientAngle: solidGradientAngle }
       : { overlayColor, overlay2Enabled, overlayMode, overlaySolidCoverage: solidCoverage, overlaySolidOpacity: solidOpacity, overlaySolidFill: solidFill, overlaySolidGradientStops: solidGradientStops, overlaySolidGradientType: solidGradientType, overlaySolidGradientAngle: solidGradientAngle };
+    // "Sync with Overlay 1" travels too: a synced target's Overlay 2 Start/Stop snap to its OWN Overlay 1 (layout stays per ratio).
+    const overlay2Synced = isDesktopItem(from) ? src.desktopOverlay2Synced : src.overlay2Synced;
+    {
+      const dst = itemForm(to);
+      if (isDesktopItem(to)) {
+        overlayUpdates.desktopOverlay2Synced = overlay2Synced;
+        if (overlay2Synced) { overlayUpdates.desktopGradientStop2 = dst.desktopGradientStop ?? 45; overlayUpdates.desktopGradientEnd2 = dst.desktopGradientEnd ?? 80; }
+      } else {
+        const wide = dst.bannerRatio === 'Landscape (2:1)' || dst.bannerRatio === 'Landscape (3:1)'; // same defaults as FormStep3
+        overlayUpdates.overlay2Synced = overlay2Synced;
+        if (overlay2Synced) { overlayUpdates.overlayGradientStop2 = dst.overlayGradientStop ?? (wide ? 20 : 10); overlayUpdates.overlayGradientEnd2 = dst.overlayGradientEnd ?? (wide ? 70 : 100); }
+      }
+    }
     return {
       ...JSON.parse(JSON.stringify({
         content: src.content,
@@ -562,7 +575,7 @@ export function TtdPromoAssetFlow({ userName, userId, userAvatar, onBack, initia
   const discard = async () => {
     autoSave.stop();
     const id = autoSavedNewId || (!editingId && draftExistsRef.current ? draftIdRef.current : undefined);
-    if (id) BannerService.deleteBanner(id).catch((err) => console.error('Failed to delete auto-saved draft:', err));
+    if (id) BannerService.deleteBanner(id, { permanent: true }).catch((err) => console.error('Failed to delete auto-saved draft:', err));
     // Review mode never saved anything, so there is nothing to put back
     if (editingId && !reviewMode) { await autoSave.waitForIdle(); await original.restore(); }
     onBack();

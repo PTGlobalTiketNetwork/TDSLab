@@ -3,6 +3,7 @@ import { BannerService } from '../../services/bannerService';
 import { Banner, ViewMode, ToastMessage } from '../../types/banner';
 import { MainContent } from '../components/MainContent';
 import { InspectorPanel } from '../components/InspectorPanel';
+import { itemNoun, canDeleteBanner } from '../utils/itemNoun';
 import { DeleteModal } from '../components/DeleteModal';
 import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { Session } from '@supabase/supabase-js';
@@ -133,7 +134,7 @@ export function BannerListPage({
   useEffect(() => { setCategoryFilter([]); }, [categorySlug]);
 
   // Illustrator approval (TTD Promo Asset)
-  const { isAdmin, illustratorCategories, approvalSettings, devModeActive, loading: accessLoading } = useAccess();
+  const { isAdmin, userId, illustratorCategories, approvalSettings, devModeActive, loading: accessLoading } = useAccess();
   const approvalActor = useMemo(() => ({ isAdmin, illustratorCategories }), [isAdmin, illustratorCategories]);
   const isIllustrator = illustratorCategories.length > 0;
   const myId = session?.user?.id;
@@ -441,7 +442,7 @@ export function BannerListPage({
 
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
-        const bulk = banners.filter(b => selectedBannerIds.has(b.id));
+        const bulk = banners.filter(b => selectedBannerIds.has(b.id) && canDeleteBanner(b, userId ?? undefined, isAdmin));
         if (bulk.length > 0) {
           setBannerToDelete(null);
           setBannersToDelete(bulk);
@@ -451,7 +452,7 @@ export function BannerListPage({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [selectedBannerIds, banners]);
+  }, [selectedBannerIds, banners, userId, isAdmin]);
 
   // Duplicate an old-settings banner into a new draft on the current settings, then open that copy for editing.
   // The original is left untouched (and is not editable), so nothing already published changes.
@@ -513,14 +514,20 @@ export function BannerListPage({
   };
 
   const handleDeleteClick = (banner: Banner) => {
+    if (!canDeleteBanner(banner, userId ?? undefined, isAdmin)) {
+      toast.custom((id) => <TiketSnackbar id={id} message={`Only the creator or an admin can delete this ${itemNoun([banner], 1)}`} variant="error" />);
+      return;
+    }
     setBannersToDelete([]);
     setBannerToDelete(banner);
     setDeleteModalOpen(true);
   };
 
   const handleBulkDeleteClick = (bulkBanners: Banner[]) => {
+    const allowed = bulkBanners.filter(b => canDeleteBanner(b, userId ?? undefined, isAdmin));
+    if (allowed.length === 0) return;
     setBannerToDelete(null);
-    setBannersToDelete(bulkBanners);
+    setBannersToDelete(allowed);
     setDeleteModalOpen(true);
   };
 
@@ -546,14 +553,14 @@ export function BannerListPage({
 
       if (isBulk) {
         const msg = failed > 0
-          ? `Deleted ${succeeded} of ${targets.length} banners. ${failed} failed.`
-          : `${succeeded} banners deleted.`;
+          ? `Moved ${succeeded} of ${targets.length} ${itemNoun(targets)} to Trash. ${failed} failed.`
+          : `${succeeded} ${itemNoun(targets, succeeded)} moved to Trash.`;
         toast.custom((id) => <TiketSnackbar id={id} message={msg} variant={failed > 0 ? 'error' : 'default'} />);
         setSelectedBannerIds(new Set());
         setSelectedBannerId(null);
       } else {
         toast.custom((id) => (
-          <TiketSnackbar id={id} message="Banner and all its history cleared. Shared assets preserved." />
+          <TiketSnackbar id={id} message={failed > 0 ? `Failed to delete ${itemNoun(targets, 1)}` : `${itemNoun(targets, 1) === 'project' ? 'Project' : 'Banner'} moved to Trash. It's deleted for good after 30 days.`} variant={failed > 0 ? 'error' : 'default'} />
         ));
         if (selectedBannerId && deletedIds.has(selectedBannerId)) {
           setSelectedBannerId(null);
@@ -870,7 +877,7 @@ export function BannerListPage({
   const handleBulkDuplicate = async (bulkBanners: Banner[]) => {
     const duplicatable = bulkBanners.filter(b => b.form_data);
     if (duplicatable.length === 0) {
-      toast.custom((id) => <TiketSnackbar id={id} message="None of the selected banners can be duplicated" variant="error" />);
+      toast.custom((id) => <TiketSnackbar id={id} message={`None of the selected ${itemNoun(bulkBanners)} can be duplicated`} variant="error" />);
       return;
     }
     const createdIds: string[] = [];
@@ -886,25 +893,27 @@ export function BannerListPage({
       await loadBanners();
       onDataChange?.();
       clearMultiSelect();
-      toast.custom((id) => <TiketSnackbar id={id} message={`${createdIds.length} banner(s) duplicated to Drafts`} />);
+      toast.custom((id) => <TiketSnackbar id={id} message={`${createdIds.length} ${itemNoun(duplicatable, createdIds.length)} duplicated to Drafts`} />);
       navigate(`/banners/drafts?highlight=${createdIds[createdIds.length - 1]}`);
     } else {
-      toast.custom((id) => <TiketSnackbar id={id} message="Failed to duplicate banners" variant="error" />);
+      toast.custom((id) => <TiketSnackbar id={id} message={`Failed to duplicate ${itemNoun(duplicatable)}`} variant="error" />);
     }
   };
 
+  // Bulk download exports at 1.5x; desktop ratios stay capped at 1600px wide (DESKTOP_MAX_EXPORT_WIDTH).
+  const BULK_EXPORT_SCALE = 1.5;
   const handleBulkDownload = async (bulkBanners: Banner[]) => {
     const withImages = bulkBanners.filter(b => b.form_data || b.imageUrl);
     const downloadable = withImages.filter(canExportBanner);
     const skipped = withImages.length - downloadable.length;
     if (skipped > 0) {
-      toast.custom((id) => <TiketSnackbar id={id} message={`${skipped} banner(s) skipped: waiting for illustrator approval`} />);
+      toast.custom((id) => <TiketSnackbar id={id} message={`${skipped} ${itemNoun(withImages, skipped)} skipped: waiting for illustrator approval`} />);
     }
     if (downloadable.length === 0) {
-      toast.custom((id) => <TiketSnackbar id={id} message="None of the selected banners have images" variant="error" />);
+      toast.custom((id) => <TiketSnackbar id={id} message={`None of the selected ${itemNoun(bulkBanners)} have images`} variant="error" />);
       return;
     }
-    toast.custom((id) => <TiketSnackbar id={id} message={`Downloading ${downloadable.length} banner(s)...`} />);
+    toast.custom((id) => <TiketSnackbar id={id} message={`Downloading ${downloadable.length} ${itemNoun(downloadable)} (1.5x)...`} />);
     for (const banner of downloadable) {
       const dlp = banner.form_data?.dlp;
       // DLP Assets is a set of sub-banners: download it as one ZIP (same as its own "Download as ZIP"),
@@ -914,14 +923,14 @@ export function BannerListPage({
           await offscreenRendererRef.current.downloadDlpZip({
             projectName: banner.name || 'DLP Assets',
             zipName: dlpZipBaseName((banner.form_data as any)?.verticalCategory === 'Hotel' ? 'Accom' : (banner.form_data as any)?.verticalCategory, banner.name || ''),
-            scaleFactor: 2,
+            scaleFactor: BULK_EXPORT_SCALE,
             banners: buildDlpZipManifest(dlp),
           });
         }
       } else if (getBannerCategory(banner) === 'TTD Promo Asset' && banner.form_data?.ttd) {
-        await offscreenRendererRef.current?.downloadDlpZip(buildTtdZipParams(banner.form_data.ttd, banner.name || 'TTD Promo Asset', 2));
+        await offscreenRendererRef.current?.downloadDlpZip(buildTtdZipParams(banner.form_data.ttd, banner.name || 'TTD Promo Asset', BULK_EXPORT_SCALE));
       } else {
-        await handleDownload(banner, 2);
+        await handleDownload(banner, BULK_EXPORT_SCALE);
       }
       // Give the offscreen portal and browser download stack time to settle
       // before mounting the next banner capture.
