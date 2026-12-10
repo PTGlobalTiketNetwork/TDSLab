@@ -1271,16 +1271,27 @@ app.delete(`${ROUTE_PREFIX}/activities`, async (c) => {
   }
 });
 
-// Delete Banner
-app.delete(`${ROUTE_PREFIX}/banners/:id`, async (c) => {
-  try {
-    const id = c.req.param("id");
-    if (!id) {
-      return c.json({ error: "Banner ID is required" }, 400);
-    }
-    
+// --- Delete, Trash & permanent delete ---
+// Deleting a banner/project moves it to Trash (key `trash:<id>`); its history stays under banner_history:<id>:*.
+// Trash is emptied automatically: items older than TRASH_RETENTION_DAYS are purged on the next list/delete call.
+// Only the creator or an admin may delete, restore or permanently delete an item.
+const TRASH_PREFIX = "trash:";
+const TRASH_RETENTION_DAYS = 30;
+
+async function isActiveAdmin(user: any): Promise<boolean> {
+  const member = await getAccessMember(user);
+  return !!(member?.active && member.role === "admin");
+}
+
+async function canManageBanner(user: any, banner: any): Promise<boolean> {
+  if (banner?.created_by && banner.created_by === user.id) return true;
+  return await isActiveAdmin(user);
+}
+
+// Permanently remove a banner record (live or trashed) + its history, and any storage file nothing else references.
+async function hardDeleteBanner(id: string, recordKey: string) {
     // 1. Fetch the banner to be deleted
-    const banner = await kv.get(`banner:${id}`);
+    const banner = await kv.get(recordKey);
     
     // 2. Fetch all history snapshots for this banner
     // We need these to find all images used by this banner over its lifetime
@@ -1388,7 +1399,7 @@ app.delete(`${ROUTE_PREFIX}/banners/:id`, async (c) => {
 
     // 6. DELETE RECORDS
     // Delete Master Record
-    await kv.del(`banner:${id}`);
+    await kv.del(recordKey);
     
     // Delete History Records
     // We reconstruct keys from the history values since kv.getByPrefix only returns values
@@ -1407,10 +1418,108 @@ app.delete(`${ROUTE_PREFIX}/banners/:id`, async (c) => {
         }
     }
     
-    return c.json({ success: true });
+}
+
+async function purgeExpiredTrash() {
+  const cutoff = Date.now() - TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+  const items = await kv.getByPrefix(TRASH_PREFIX);
+  const expired = items.filter((t: any) => t?.id && new Date(t.deleted_at || 0).getTime() < cutoff);
+  for (const t of expired) {
+    try { await hardDeleteBanner(t.id, `${TRASH_PREFIX}${t.id}`); }
+    catch (e) { console.error(`Failed to purge trashed banner ${t.id}:`, e); }
+  }
+}
+
+// Delete Banner: moves it to Trash. `?permanent=1` skips Trash (used when discarding an unsaved auto-draft).
+app.delete(`${ROUTE_PREFIX}/banners/:id`, async (c) => {
+  try {
+    const user = await getAuthenticatedUser(c);
+    if (!user) return c.json({ error: "Authentication required" }, 401);
+    const id = c.req.param("id");
+    if (!id) return c.json({ error: "Banner ID is required" }, 400);
+    const banner = await kv.get(`banner:${id}`);
+    if (!banner) return c.json({ success: true }); // already gone
+    if (!(await canManageBanner(user, banner))) {
+      return c.json({ error: "You can only delete your own banners and projects" }, 403);
+    }
+    if (c.req.query("permanent") === "1") {
+      await hardDeleteBanner(id, `banner:${id}`);
+      return c.json({ success: true, permanent: true });
+    }
+    const now = new Date().toISOString();
+    const actorName = user.user_metadata?.name || user.email || "Unknown";
+    await kv.set(`${TRASH_PREFIX}${id}`, { ...banner, id, deleted_at: now, deleted_by_id: user.id, deleted_by_name: actorName });
+    await kv.del(`banner:${id}`);
+    await kv.set(`activity:${now}:${id}`, {
+      user_id: user.id, user_name: actorName, user_avatar: null, target_name: banner.name, target_type: "banner",
+      action: "moved_to_trash", version: banner.version || 1, timestamp: now, banner_id: id, category: banner.category,
+      ...(banner.is_test ? { is_test: true } : {}),
+    });
+    try { await purgeExpiredTrash(); } catch (e) { console.error("Trash purge failed:", e); }
+    return c.json({ success: true, trashed: true });
   } catch (err) {
     console.error("Error deleting banner:", err);
     return c.json({ error: "Failed to delete banner" }, 500);
+  }
+});
+
+// List Trash: your own deleted items; admins see everyone's. Expired items are purged first.
+app.get(`${ROUTE_PREFIX}/trash`, async (c) => {
+  try {
+    const user = await getAuthenticatedUser(c);
+    if (!user) return c.json({ error: "Authentication required" }, 401);
+    try { await purgeExpiredTrash(); } catch (e) { console.error("Trash purge failed:", e); }
+    const admin = await isActiveAdmin(user);
+    const items = (await kv.getByPrefix(TRASH_PREFIX)).filter((t: any) => admin || t.created_by === user.id);
+    const ttl = TRASH_RETENTION_DAYS * 24 * 60 * 60 * 1000;
+    items.sort((a: any, b: any) => new Date(b.deleted_at || 0).getTime() - new Date(a.deleted_at || 0).getTime());
+    return c.json(items.map((t: any) => ({ ...t, purge_at: new Date(new Date(t.deleted_at || 0).getTime() + ttl).toISOString() })));
+  } catch (err) {
+    console.error("Error listing trash:", err);
+    return c.json({ error: "Failed to load trash" }, 500);
+  }
+});
+
+// Restore from Trash
+app.post(`${ROUTE_PREFIX}/trash/:id/restore`, async (c) => {
+  try {
+    const user = await getAuthenticatedUser(c);
+    if (!user) return c.json({ error: "Authentication required" }, 401);
+    const id = c.req.param("id");
+    const item = await kv.get(`${TRASH_PREFIX}${id}`);
+    if (!item) return c.json({ error: "Not found in Trash" }, 404);
+    if (!(await canManageBanner(user, item))) return c.json({ error: "You can only restore your own banners and projects" }, 403);
+    if (await kv.get(`banner:${id}`)) return c.json({ error: "A banner with this ID already exists" }, 409);
+    const { deleted_at: _a, deleted_by_id: _b, deleted_by_name: _c, purge_at: _d, ...banner } = item as any;
+    await kv.set(`banner:${id}`, banner);
+    await kv.del(`${TRASH_PREFIX}${id}`);
+    const now = new Date().toISOString();
+    await kv.set(`activity:${now}:${id}`, {
+      user_id: user.id, user_name: user.user_metadata?.name || user.email || "Unknown", user_avatar: null, target_name: banner.name, target_type: "banner",
+      action: "restored", version: banner.version || 1, timestamp: now, banner_id: id, category: banner.category,
+      ...(banner.is_test ? { is_test: true } : {}),
+    });
+    return c.json(banner);
+  } catch (err) {
+    console.error("Error restoring banner:", err);
+    return c.json({ error: "Failed to restore banner" }, 500);
+  }
+});
+
+// Delete forever (one item)
+app.delete(`${ROUTE_PREFIX}/trash/:id`, async (c) => {
+  try {
+    const user = await getAuthenticatedUser(c);
+    if (!user) return c.json({ error: "Authentication required" }, 401);
+    const id = c.req.param("id");
+    const item = await kv.get(`${TRASH_PREFIX}${id}`);
+    if (!item) return c.json({ success: true });
+    if (!(await canManageBanner(user, item))) return c.json({ error: "You can only delete your own banners and projects" }, 403);
+    await hardDeleteBanner(id, `${TRASH_PREFIX}${id}`);
+    return c.json({ success: true });
+  } catch (err) {
+    console.error("Error deleting from trash:", err);
+    return c.json({ error: "Failed to delete permanently" }, 500);
   }
 });
 

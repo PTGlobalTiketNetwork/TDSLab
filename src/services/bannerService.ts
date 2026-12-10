@@ -3,6 +3,8 @@ import { projectId, publicAnonKey } from '../../utils/supabase/info';
 import { supabase, getAuthToken } from '../utils/supabase/client';
 import { Banner } from '../types/banner';
 
+export type TrashedBanner = Banner & { deletedAt: string; deletedByName: string; purgeAt: string };
+
 const SERVER_URL = `https://${projectId}.supabase.co/functions/v1/make-server-67753e13`;
 
 // Retry helper for handling transient network errors
@@ -321,17 +323,62 @@ export const BannerService = {
     return response.json();
   },
 
-  async deleteBanner(id: string): Promise<void> {
-    const response = await fetchWithRetry(`${SERVER_URL}/banners/${id}`, {
+  /** Moves the banner/project to Trash (purged after 30 days). `permanent` skips Trash: for discarding an unsaved auto-draft. */
+  async deleteBanner(id: string, opts: { permanent?: boolean } = {}): Promise<void> {
+    const response = await fetchWithRetry(`${SERVER_URL}/banners/${id}${opts.permanent ? '?permanent=1' : ''}`, {
       method: 'DELETE',
-      headers: {
-        'Authorization': `Bearer ${publicAnonKey}`,
-      },
+      headers: { 'Authorization': `Bearer ${await getAuthToken()}` },
     });
 
     if (!response.ok) {
-      const err = await response.json();
-      throw new Error(err.error || 'Failed to delete banner');
+      let message = 'Failed to delete banner';
+      try { const err = await response.json(); message = err.error || message; } catch {}
+      throw new Error(message);
+    }
+  },
+
+  /** Trash: the caller's own deleted items (admins: everyone's), newest first. */
+  async listTrash(): Promise<TrashedBanner[]> {
+    const response = await fetchWithRetry(`${SERVER_URL}/trash`, {
+      method: 'GET',
+      headers: { 'Authorization': `Bearer ${await getAuthToken()}` },
+    });
+    if (!response.ok) throw new Error('Failed to load trash');
+    const data = hideTestData(await response.json() as any[]);
+    return data.map((item: any) => ({
+      ...item,
+      product: productOf(item),
+      imageUrl: item.image_url_en || item.imageUrl || '',
+      thumbnail: item.image_url_en || item.imageUrl || '',
+      createdBy: item.created_by || item.createdBy || '',
+      creatorName: item.creator_name || item.creatorName || '',
+      deletedAt: item.deleted_at,
+      deletedByName: item.deleted_by_name || '',
+      purgeAt: item.purge_at,
+    }));
+  },
+
+  async restoreFromTrash(id: string): Promise<void> {
+    const response = await fetchWithRetry(`${SERVER_URL}/trash/${id}/restore`, {
+      method: 'POST',
+      headers: { 'Authorization': `Bearer ${await getAuthToken()}` },
+    });
+    if (!response.ok) {
+      let message = 'Failed to restore';
+      try { const err = await response.json(); message = err.error || message; } catch {}
+      throw new Error(message);
+    }
+  },
+
+  async deleteForever(id: string): Promise<void> {
+    const response = await fetchWithRetry(`${SERVER_URL}/trash/${id}`, {
+      method: 'DELETE',
+      headers: { 'Authorization': `Bearer ${await getAuthToken()}` },
+    });
+    if (!response.ok) {
+      let message = 'Failed to delete permanently';
+      try { const err = await response.json(); message = err.error || message; } catch {}
+      throw new Error(message);
     }
   },
 

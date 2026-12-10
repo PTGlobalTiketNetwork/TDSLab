@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { listSetBanners } from '../utils/bannerCapture';
 import { Copy, TrendingUp, TrendingDown, Minus } from 'lucide-react';
 import { toast } from 'sonner';
 import {
@@ -27,7 +28,19 @@ const MINUTES_KEY = 'analytics_minutes_per_banner';
 // Legacy "Transport" banners are counted as Flight, same as in the list filter
 const verticalOf = (b: Banner) => (b.product === 'Transport' ? 'Flight' : (b.product === 'Hotel' || b.product === 'Accommodation') ? 'Accom' : (b.product || 'Unknown'));
 const creatorOf = (b: Banner) => (b.creatorName || '').trim() || 'Unknown';
+const typeOf = (b: Banner) => b.category || 'Unknown';
 const ratioOf = (b: Banner) => ((b as any).form_data?.bannerRatio as string | undefined) || 'Unknown';
+/** Every banner size a project ships: a TTD Promo Asset is 2:1 + 3:1 + 5:1, a DLP is its headers + entry points,
+ *  and a Promo Banner with a Desktop version adds a 5:1. (The project's own bannerRatio is only its first banner.) */
+const ratiosOf = (b: Banner): string[] => {
+  const fd = (b as any).form_data;
+  if (fd?.dlp || fd?.ttd) {
+    const items = listSetBanners(fd, '');
+    if (items.length) return items.map((i) => (i.formData?.bannerRatio as string | undefined) || ratioOf(b));
+  }
+  if (fd?.provideDesktopBanner && fd?.bannerRatio === 'Landscape (2:1)') return [ratioOf(b), 'Desktop (5:1)'];
+  return [ratioOf(b)];
+};
 
 /** EN + ID versions count as separate deliverables. Projects that hold several banners count every banner in them:
  *  DLP (entry points + headers), TTD Promo Asset (2:1 / 3:1 / 5:1, plus the Brand Icon, one file), and a Promo Banner
@@ -61,9 +74,9 @@ function summarize(list: Banner[]) {
   };
 }
 
-function countBy(list: Banner[], key: (b: Banner) => string) {
+function countBy(list: Banner[], key: (b: Banner) => string | string[]) {
   const m = new Map<string, number>();
-  list.forEach((b) => m.set(key(b), (m.get(key(b)) || 0) + 1));
+  list.forEach((b) => { const k = key(b); (Array.isArray(k) ? k : [k]).forEach((name) => m.set(name, (m.get(name) || 0) + 1)); });
   return Array.from(m, ([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value);
 }
 
@@ -142,7 +155,7 @@ function Segmented<T extends string>({ value, onChange, options }: { value: T; o
 
 type Style = 'bar' | 'donut' | 'pie';
 
-function BreakdownCard({ title, data, order }: { title: string; data: { name: string; value: number }[]; order: string[] }) {
+function BreakdownCard({ title, data, order, unit = 'projects' }: { title: string; data: { name: string; value: number }[]; order: string[]; unit?: string }) {
   const [style, setStyle] = useState<Style>('donut');
   const slices = useMemo(() => toSlices(data, order), [data, order]);
   const total = slices.reduce((n, d) => n + d.value, 0);
@@ -177,7 +190,7 @@ function BreakdownCard({ title, data, order }: { title: string; data: { name: st
               {style === 'donut' && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
                   <span className="text-[26px] font-bold leading-[30px] text-[#303135]">{total}</span>
-                  <span className="text-[12px] text-[#71747d]">projects</span>
+                  <span className="text-[12px] text-[#71747d]">{unit}</span>
                 </div>
               )}
             </div>
@@ -218,6 +231,7 @@ export function AnalyticsPage({ isSidebarCollapsed = false }: { isSidebarCollaps
   const [semYear, setSemYear] = useState(now.getFullYear());
   const [semHalf, setSemHalf] = useState<1 | 2>(now.getMonth() < 6 ? 1 : 2);
   const [creators, setCreators] = useState<string[]>([]); // [] = everyone
+  const [types, setTypes] = useState<string[]>([]); // project types (category); [] = all
   const [minutes, setMinutes] = useState<number>(() => {
     try { const v = Number(localStorage.getItem(MINUTES_KEY)); return v > 0 ? v : 30; } catch { return 30; }
   });
@@ -263,13 +277,14 @@ export function AnalyticsPage({ isSidebarCollapsed = false }: { isSidebarCollaps
   }, [banners]);
 
   const allCreators = useMemo(() => Array.from(new Set(banners.map(creatorOf))).sort(), [banners]);
+  const allTypes = useMemo(() => Array.from(new Set(banners.map(typeOf))).sort(), [banners]);
 
   const inPeriod = (b: Banner, a: Date, z: Date) => {
     const d = new Date(b.createdAt);
-    return !isNaN(d.getTime()) && d >= a && d <= z && (creators.length === 0 || creators.includes(creatorOf(b)));
+    return !isNaN(d.getTime()) && d >= a && d <= z && (creators.length === 0 || creators.includes(creatorOf(b))) && (types.length === 0 || types.includes(typeOf(b)));
   };
-  const current = useMemo(() => banners.filter((b) => inPeriod(b, from, to)), [banners, from, to, creators]);
-  const previous = useMemo(() => banners.filter((b) => inPeriod(b, prevFrom, prevTo)), [banners, prevFrom, prevTo, creators]);
+  const current = useMemo(() => banners.filter((b) => inPeriod(b, from, to)), [banners, from, to, creators, types]);
+  const previous = useMemo(() => banners.filter((b) => inPeriod(b, prevFrom, prevTo)), [banners, prevFrom, prevTo, creators, types]);
 
   const cur = summarize(current);
   const prev = summarize(previous);
@@ -310,12 +325,12 @@ export function AnalyticsPage({ isSidebarCollapsed = false }: { isSidebarCollaps
   const orderOf = (key: (b: Banner) => string) => Array.from(new Set(banners.map(key))).sort();
   const categoryOrder = useMemo(() => orderOf((b) => b.category || 'Unknown'), [banners]);
   const verticalOrder = useMemo(() => orderOf(verticalOf), [banners]);
-  const ratioOrder = useMemo(() => orderOf(ratioOf), [banners]);
+  const ratioOrder = useMemo(() => Array.from(new Set(banners.flatMap(ratiosOf))).sort(), [banners]);
   const [trendStyle, setTrendStyle] = useState<'bar' | 'area'>('bar');
 
   const byCategory = useMemo(() => countBy(current, (b) => b.category || 'Unknown'), [current]);
   const byVertical = useMemo(() => countBy(current, verticalOf), [current]);
-  const byRatio = useMemo(() => countBy(current, ratioOf), [current]);
+  const byRatio = useMemo(() => countBy(current, ratiosOf), [current]);
   const leaderboard = useMemo(() => {
     const m = new Map<string, Banner[]>();
     current.forEach((b) => m.set(creatorOf(b), [...(m.get(creatorOf(b)) || []), b]));
@@ -326,7 +341,7 @@ export function AnalyticsPage({ isSidebarCollapsed = false }: { isSidebarCollaps
   const who = creators.length === 0 ? 'the team' : creators.join(', ');
   const hoursText = String(Number(hoursSaved.toFixed(2))); // exact, up to 2 decimals (29.5 stays 29.5)
   const summaryText =
-    `Between ${rangeLabel}, ${who} created ${cur.created} project${cur.created === 1 ? '' : 's'} with TDS Lab ` +
+    `Between ${rangeLabel}, ${who} created ${cur.created} ${types.length ? `${types.join(' / ')} ` : ''}project${cur.created === 1 ? '' : 's'} with TDS Lab ` +
     `(${cur.assets} deliverable assets across EN and ID, about ${cur.created ? Number((cur.assets / cur.created).toFixed(1)) : 0} per project), ${cur.published} of them published. ` +
     (avgToolMin !== null ? `Each took on average ${fmtMin(avgToolMin)} minutes in the tool (measured on ${tracked.length} project${tracked.length === 1 ? '' : 's'}) ` : 'Each took far less time in the tool ') +
     `against an estimated ${minutes}-minute manual baseline, saving about ${hoursText} hours of design time.`;
@@ -383,6 +398,7 @@ export function AnalyticsPage({ isSidebarCollapsed = false }: { isSidebarCollaps
               </div>
             )}
             <MultiSelectFilter allLabel="All creators" pluralLabel="Creators" options={allCreators} selected={creators} onChange={setCreators} />
+            <MultiSelectFilter allLabel="All project types" pluralLabel="Project types" options={allTypes} selected={types} onChange={setTypes} />
           </div>
         </div>
 
@@ -433,7 +449,7 @@ export function AnalyticsPage({ isSidebarCollapsed = false }: { isSidebarCollaps
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-[16px]">
           <BreakdownCard title="By category" data={byCategory} order={categoryOrder} />
           <BreakdownCard title="By vertical" data={byVertical} order={verticalOrder} />
-          <BreakdownCard title="By ratio" data={byRatio} order={ratioOrder} />
+          <BreakdownCard title="By ratio" data={byRatio} order={ratioOrder} unit="banners" />
         </div>
 
         {/* Creators */}

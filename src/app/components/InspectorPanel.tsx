@@ -43,6 +43,7 @@ import { Session } from '@supabase/supabase-js';
 import { TiketTabs } from './ui/TiketTabs';
 import { SegmentedControl } from './ui/SegmentedControl';
 import { TtdBrandIconPreview } from './ttd-promo-asset/TtdBrandIconPreview';
+import { itemNoun, canDeleteBanner } from '../utils/itemNoun';
 
 interface InspectorPanelProps {
   selectedBanner: Banner | null;
@@ -101,7 +102,7 @@ export function InspectorPanel({
   session,
   renderer,
 }: InspectorPanelProps) {
-  const { isWhitelisted, isAdmin, illustratorCategories, approvalSettings } = useAccess();
+  const { isWhitelisted, isAdmin, illustratorCategories, approvalSettings, userId } = useAccess();
   const approvalActor = { isAdmin, illustratorCategories };
   const [isSubmittingApproval, setIsSubmittingApproval] = useState(false);
   const [downloadingItem, setDownloadingItem] = useState<string | null>(null);
@@ -391,8 +392,9 @@ export function InspectorPanel({
     const hasDownloadable = selectedBanners.some(b => b.imageUrl);
     const hasPublished = selectedBanners.some(b => b.status === 'published');
     const hasDrafts = selectedBanners.some(b => b.status === 'draft');
-    // DLP Assets projects aren't "banners" — use the category's own name when the whole selection is one category
-    const noun = categories.length === 1 ? (categories[0] === 'DLP Assets' ? 'DLP' : 'banners') : 'banners';
+    // DLP Assets / TTD Promo Asset entries are projects, not banners
+    const noun = itemNoun(selectedBanners);
+    const deletable = selectedBanners.filter(b => canDeleteBanner(b, userId ?? undefined, isAdmin));
 
     return (
       <div className="w-[432px] h-screen bg-white border-l border-[#e8eaee] fixed right-0 top-0 z-40 flex flex-col">
@@ -439,7 +441,7 @@ export function InspectorPanel({
           </div>
 
           <div className="bg-[#f8f9fd] rounded-[8px] p-[16px] max-h-[240px] overflow-y-auto mb-6">
-            <p className="text-[12px] font-medium text-[#71747d] mb-2">Selected banners</p>
+            <p className="text-[12px] font-medium text-[#71747d] mb-2">Selected {noun}</p>
             <div className="space-y-2">
               {selectedBanners.map(b => (
                 <div key={b.id} className="flex items-center gap-2">
@@ -501,15 +503,20 @@ export function InspectorPanel({
               Clear Selection
             </button>
 
+            {deletable.length > 0 && (
             <div className="pt-2">
               <button
-                onClick={() => onBulkDelete?.(selectedBanners)}
+                onClick={() => onBulkDelete?.(deletable)}
                 className="w-full h-[40px] px-4 flex items-center gap-3 rounded-[8px] text-[14px] font-bold text-[#F15C59] bg-[#FFDFDF] hover:bg-[#FC9999] transition-colors"
               >
                 <Trash2 className="size-4" />
-                Delete {count} {noun}
+                Delete {deletable.length} {itemNoun(deletable)}
               </button>
+              {deletable.length < count && (
+                <p className="text-[12px] text-[#71747d] mt-2">{count - deletable.length} not yours: only the creator or an admin can delete them.</p>
+              )}
             </div>
+            )}
           </div>
         </div>
       </div>
@@ -1628,7 +1635,8 @@ export function InspectorPanel({
              </Popover>
             )}
 
-            {/* Delete */}
+            {/* Delete: only your own items (admins: any) */}
+            {canDeleteBanner(selectedBanner, userId ?? undefined, isAdmin) && (
             <button
               onClick={() => onDelete(selectedBanner)}
               className="flex flex-col gap-[4px] items-center p-[4px] w-[64px] cursor-pointer hover:bg-gray-200/50 rounded-lg transition-colors group"
@@ -1642,6 +1650,7 @@ export function InspectorPanel({
                 Delete
               </span>
             </button>
+            )}
 
 
 
